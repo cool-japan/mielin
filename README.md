@@ -307,7 +307,7 @@ Areas where we need help:
 
 ## Sponsorship
 
-MielinOS is developed and maintained by **COOLJAPAN OU (Team Kitasan)**.
+MielinOS is developed and maintained by **COOLJAPAN OU (Team KitaSan)**.
 
 If you find MielinOS useful, please consider sponsoring the project to support continued development of the Pure Rust ecosystem.
 
@@ -328,7 +328,7 @@ Licensed under:
 
 ## Acknowledgments
 
-MielinOS is developed by **COOLJAPAN OU (Team Kitasan)**.
+MielinOS is developed by **COOLJAPAN OU (Team KitaSan)**.
 
 Special thanks to the Rust community and the authors of our dependencies.
 

@@ -987,7 +987,7 @@ A: v1.0 target is Q4 2026. Early access program available Q2 2026.
 
 **Document Version**: 2.0
 **Last Updated**: 2026-01-18
-**Authors**: COOLJAPAN OU (Team Kitasan)
+**Authors**: COOLJAPAN OU (Team KitaSan)
 **Contact**: contact@cooljapan.tech
 **License**: This document is licensed under CC BY-SA 4.0
 

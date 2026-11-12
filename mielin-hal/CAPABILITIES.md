@@ -376,4 +376,4 @@ let result = selector.select_verified(&chain, |req| {
 ---
 
 **Last Updated**: 2026-01-18
-**Maintainer**: COOLJAPAN OU (Team Kitasan)
+**Maintainer**: COOLJAPAN OU (Team KitaSan)

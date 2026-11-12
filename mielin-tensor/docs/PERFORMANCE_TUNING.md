@@ -821,4 +821,4 @@ if let Some(regression) = detector.check_regression("matmul_1024", current_time)
 ---
 
 **Last Updated**: 2026-01-18
-**Maintainers**: COOLJAPAN OU (Team Kitasan)
+**Maintainers**: COOLJAPAN OU (Team KitaSan)

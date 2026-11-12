@@ -1,7 +1,7 @@
 # Security Policy
 
 MielinOS is a microkernel-based operating system for distributed AI agents,
-maintained by **COOLJAPAN OU (Team Kitasan)**. We take the security of the
+maintained by **COOLJAPAN OU (Team KitaSan)**. We take the security of the
 project seriously and appreciate the community's help in identifying and
 responsibly disclosing vulnerabilities.
 
@@ -43,7 +43,7 @@ repository's [Security tab](https://github.com/cool-japan/mielin/security).
 If you are unable to use GitHub's private advisory form for any reason,
 please open a minimal, non-sensitive placeholder issue asking a maintainer
 to contact you through a secure channel, and a member of the COOLJAPAN /
-Team Kitasan maintainers will follow up.
+Team KitaSan maintainers will follow up.
 
 ### What to include in a report
 

@@ -67,7 +67,7 @@ GitHub:
   [GitHub Security Advisories](https://github.com/cool-japan/mielin/security/advisories/new)
   for the `cool-japan/mielin` repository, which is visible only to the
   reporter and the project maintainers, **or**
-* By contacting the maintainers (**COOLJAPAN OU / Team Kitasan**) through the
+* By contacting the maintainers (**COOLJAPAN OU / Team KitaSan**) through the
   [COOLJAPAN organization on GitHub](https://github.com/cool-japan).
 
 All complaints will be reviewed and investigated promptly and fairly.

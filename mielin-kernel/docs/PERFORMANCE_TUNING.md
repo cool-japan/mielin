@@ -558,4 +558,4 @@ println!("Churn rate: {:.2}", metrics.task_churn_rate());
 ---
 
 **Last Updated**: 2026-01-18
-**Maintainer**: COOLJAPAN OU (Team Kitasan)
+**Maintainer**: COOLJAPAN OU (Team KitaSan)

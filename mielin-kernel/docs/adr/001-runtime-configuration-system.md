@@ -223,6 +223,6 @@ Each configuration struct implements `validate()`:
 
 ---
 
-**Author**: COOLJAPAN OU (Team Kitasan)
+**Author**: COOLJAPAN OU (Team KitaSan)
 **Reviewers**: N/A
 **Last Updated**: 2026-01-18
