@@ -57,29 +57,31 @@ pub unsafe fn dot_rvv(a: &[f32], b: &[f32]) -> f32 {
     for i in 0..chunks {
         let offset = i * vl;
 
-        // Set vector length
-        core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
-            vl = in(reg) vl,
-            options(nomem, nostack)
-        );
-
         // Load vectors and compute dot product
         let partial: f32;
         core::arch::asm!(
+            "vsetvli zero, {vl}, e32, m1, ta, ma",
             // Load a[offset..offset+vl]
             "vle32.v v0, ({a})",
             // Load b[offset..offset+vl]
             "vle32.v v1, ({b})",
             // Element-wise multiply: v2 = v0 * v1
             "vfmul.vv v2, v0, v1",
+            // Seed scalar reduction accumulator v3[0] = 0.0
+            "vfmv.s.f v3, {zero}",
             // Reduction sum: scalar = sum(v2)
             "vfredusum.vs v3, v2, v3",
             // Move to scalar register
             "vfmv.f.s {out}, v3",
+            vl = in(reg) vl,
             a = in(reg) a.as_ptr().add(offset),
             b = in(reg) b.as_ptr().add(offset),
+            zero = in(freg) 0.0f32,
             out = out(freg) partial,
+            out("v0") _,
+            out("v1") _,
+            out("v2") _,
+            out("v3") _,
             options(nostack)
         );
         sum += partial;
@@ -125,6 +127,9 @@ pub unsafe fn add_rvv(a: &[f32], b: &[f32], result: &mut [f32]) {
             a = in(reg) a.as_ptr().add(offset),
             b = in(reg) b.as_ptr().add(offset),
             r = in(reg) result.as_mut_ptr().add(offset),
+            out("v0") _,
+            out("v1") _,
+            out("v2") _,
             options(nostack)
         );
     }
@@ -166,6 +171,9 @@ pub unsafe fn mul_rvv(a: &[f32], b: &[f32], result: &mut [f32]) {
             a = in(reg) a.as_ptr().add(offset),
             b = in(reg) b.as_ptr().add(offset),
             r = in(reg) result.as_mut_ptr().add(offset),
+            out("v0") _,
+            out("v1") _,
+            out("v2") _,
             options(nostack)
         );
     }
@@ -211,16 +219,22 @@ pub unsafe fn matvec_rvv(
 
             let partial: f32;
             core::arch::asm!(
-                "vsetvli zero, {vl}, e32, m1",
+                "vsetvli zero, {vl}, e32, m1, ta, ma",
                 "vle32.v v0, ({m})",
                 "vle32.v v1, ({v})",
                 "vfmul.vv v2, v0, v1",
+                "vfmv.s.f v3, {zero}",
                 "vfredusum.vs v3, v2, v3",
                 "vfmv.f.s {out}, v3",
                 vl = in(reg) vl,
                 m = in(reg) matrix.as_ptr().add(offset),
                 v = in(reg) vector.as_ptr().add(vec_offset),
+                zero = in(freg) 0.0f32,
                 out = out(freg) partial,
+                out("v0") _,
+                out("v1") _,
+                out("v2") _,
+                out("v3") _,
                 options(nostack)
             );
             sum += partial;
@@ -269,6 +283,9 @@ pub unsafe fn fma_rvv(a: &[f32], b: &[f32], c: &[f32], result: &mut [f32]) {
             b = in(reg) b.as_ptr().add(offset),
             c = in(reg) c.as_ptr().add(offset),
             r = in(reg) result.as_mut_ptr().add(offset),
+            out("v0") _,
+            out("v1") _,
+            out("v2") _,
             options(nostack)
         );
     }
@@ -306,6 +323,8 @@ pub unsafe fn scale_rvv(a: &[f32], scalar: f32, result: &mut [f32]) {
             a = in(reg) a.as_ptr().add(offset),
             s = in(freg) scalar,
             r = in(reg) result.as_mut_ptr().add(offset),
+            out("v0") _,
+            out("v1") _,
             options(nostack)
         );
     }
@@ -338,13 +357,17 @@ pub unsafe fn sum_rvv(a: &[f32]) -> f32 {
 
         let partial: f32;
         core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
+            "vsetvli zero, {vl}, e32, m1, ta, ma",
             "vle32.v v0, ({a})",
+            "vfmv.s.f v1, {zero}",
             "vfredusum.vs v1, v0, v1",
             "vfmv.f.s {out}, v1",
             vl = in(reg) vl,
             a = in(reg) a.as_ptr().add(offset),
+            zero = in(freg) 0.0f32,
             out = out(freg) partial,
+            out("v0") _,
+            out("v1") _,
             options(nostack)
         );
         sum += partial;
@@ -382,13 +405,17 @@ pub unsafe fn max_rvv(a: &[f32]) -> f32 {
 
         let partial: f32;
         core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
+            "vsetvli zero, {vl}, e32, m1, ta, ma",
             "vle32.v v0, ({a})",
+            "vfmv.s.f v1, {neg_inf}",
             "vfredmax.vs v1, v0, v1",
             "vfmv.f.s {out}, v1",
             vl = in(reg) vl,
             a = in(reg) a.as_ptr().add(offset),
+            neg_inf = in(freg) f32::NEG_INFINITY,
             out = out(freg) partial,
+            out("v0") _,
+            out("v1") _,
             options(nostack)
         );
         if partial > max_val {
@@ -430,13 +457,17 @@ pub unsafe fn min_rvv(a: &[f32]) -> f32 {
 
         let partial: f32;
         core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
+            "vsetvli zero, {vl}, e32, m1, ta, ma",
             "vle32.v v0, ({a})",
+            "vfmv.s.f v1, {pos_inf}",
             "vfredmin.vs v1, v0, v1",
             "vfmv.f.s {out}, v1",
             vl = in(reg) vl,
             a = in(reg) a.as_ptr().add(offset),
+            pos_inf = in(freg) f32::INFINITY,
             out = out(freg) partial,
+            out("v0") _,
+            out("v1") _,
             options(nostack)
         );
         if partial < min_val {
