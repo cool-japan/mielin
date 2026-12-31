@@ -26,8 +26,8 @@ Current distributed computing faces fundamental challenges:
 
 MielinOS reimagines the operating system as a **neural substrate** for autonomous AI agents:
 
-- **Lightweight**: Sub-100KB kernel footprint via Rust `no_std` Unikernel design
-- **Fast Migration**: Nanosecond-scale agent startup/freeze via WebAssembly state serialization
+- **Lightweight**: Targets a sub-100KB kernel footprint via Rust `no_std` Unikernel design
+- **Fast Migration**: Targets sub-millisecond agent startup and <10ms migration via WebAssembly state serialization
 - **Hardware Agnostic**: One codebase for 64-bit Arm, RISC-V and x86 via HAL abstraction; 32-bit microcontroller support (Cortex-M, ESP32) is planned
 - **Autonomous**: P2P mesh network enables self-healing, self-organizing distributed systems
 - **Tensor-Native**: Kernel-level awareness of matrix accelerators (Arm SVE2/SME, NPUs)
@@ -88,7 +88,7 @@ Autonomous P2P distributed mesh network functioning as the synaptic connections 
 
 The actual AI agents, encapsulated as WebAssembly containers:
 
-* **Instant Startup**: Wasm modules initialize in microseconds vs seconds for containers
+* **Fast Startup**: Targets sub-millisecond Wasm module startup, avoiding container start-up cost
 * **Stateful Migration**: Complete memory snapshots serialize/deserialize for live migration
 * **Polyglot Support**: Write agents in Rust, C++, AssemblyScript, or any Wasm-compilable language
 * **Capability Security**: Fine-grained permissions for hardware access (GPIO, cameras, sensors)
@@ -123,7 +123,7 @@ Physical compute nodes, from edge devices to cloud instances:
 - **Language**: Rust `no_std` (no standard library dependencies)
 - **Memory Model**: Single address space, no virtual memory overhead
 - **Binary Size**: Target <100KB for core kernel
-- **Boot Time**: <50ms on Cortex-A processors, <10ms on modern x86
+- **Boot Time**: Target <50ms on Cortex-A processors, <10ms on modern x86
 
 #### **Scheduling**
 - **Paradigm**: Async/await cooperative multitasking
@@ -165,14 +165,14 @@ The killer feature enabling true agent mobility:
 
 **How it works:**
 1. **Checkpoint**: Serialize Wasm linear memory + execution stack
-2. **Compress**: Apply LZ4 compression (typically 80-90% reduction)
+2. **Compress**: Apply LZ4 compression (target: 80-90% reduction)
 3. **Transfer**: Stream over QUIC to destination node
 4. **Restore**: Deserialize memory, restore stack pointer
 5. **Resume**: Continue execution from exact instruction
 
-**Performance Metrics:**
-- Small agent (1MB state): ~5ms migration time over LAN
-- Large agent (100MB state): ~200ms migration time over LAN
+**Performance Targets:**
+- Small agent (1MB state): target ~5ms migration time over LAN
+- Large agent (100MB state): target ~200ms migration time over LAN
 - State delta compression: Only send changed memory pages for repeated migrations
 
 **Use Cases:**
@@ -501,7 +501,7 @@ mielin/
 │   └── mesh_scalability.rs
 │
 ├── examples/               # Reference Implementations
-│   ├── laos-disaster/     # Disaster monitoring system
+│   ├── laos-disaster/     # Disaster monitoring system (planned)
 │   ├── smart-home/        # Distributed smart home
 │   └── edge-ml/           # Edge ML inference pipeline
 │
@@ -524,7 +524,8 @@ mielin/
 
 ## **5. Development Roadmap: The "Saltatory" Milestones**
 
-Development milestones are named after key concepts in neuroscience, reflecting the evolutionary journey of the system.
+Development milestones are named after key concepts in neuroscience, reflecting the evolutionary journey of the system. Timelines are the original targets from January 2026,
+not release commitments; the current version is 0.1.0.
 
 ### **Phase 1: v0.1 "Ranvier" (The Gap) - Single Node Bootstrapping**
 
@@ -646,7 +647,7 @@ IoT Smart Home Security:
 ### **Phase 4: v1.0 "Saltatory" (Saltatory Conduction) - Production Ready**
 
 **Timeline:** Q4 2026
-**Goal:** Production-hardened system ready for enterprise deployment and Arm/SoftBank partnership
+**Goal:** Production-hardened system ready for enterprise deployment and for partnership proposals to Arm and SoftBank
 
 **Target Platform:**
 - 100+ node mesh (mix of edge, relay, core)
@@ -681,7 +682,7 @@ IoT Smart Home Security:
    - Comprehensive technical whitepaper
    - Performance comparison vs Kubernetes + Docker
    - Energy efficiency analysis vs traditional cloud
-   - Case studies: Laos disaster monitoring, smart city deployment
+   - Planned case studies: disaster monitoring (Laos), smart city deployment
 
 6. **Developer Ecosystem**:
    - VSCode extension for agent development
@@ -697,10 +698,10 @@ IoT Smart Home Security:
 - Zero critical security vulnerabilities
 - 1000+ community developers
 
-**Launch Partners:**
-- **Arm**: Co-marketing as reference implementation for Neoverse
-- **SoftBank**: Pilot deployment in Japan/Laos for ASI infrastructure
-- **Cloud Providers**: AWS Graviton certification, Azure Arm VM support
+**Target Partners (no agreements are implied):**
+- **Arm**: Proposed co-marketing as reference implementation for Neoverse
+- **SoftBank**: Proposed pilot deployment in Japan/Laos for ASI infrastructure
+- **Cloud Providers**: AWS Graviton certification and Azure Arm VM support (planned)
 
 ---
 
@@ -721,6 +722,9 @@ IoT Smart Home Security:
 
 ## **6. Strategic Narrative: Why Arm & SoftBank?**
 
+*This section is a proposal. It does not imply an existing relationship with, or endorsement by, any
+company or institution named in this document.*
+
 ### **6.1 For Arm Holdings**
 
 #### **Problem: GPU Dependency**
@@ -736,7 +740,7 @@ The AI revolution has been dominated by NVIDIA GPUs. Arm processors, despite pow
 - **Competitive Differentiation**: "Only Arm can run MielinOS" becomes a selling point vs x86/RISC-V
 - **Ecosystem Lock-in**: Developers building agents for MielinOS create stickiness for Arm architecture
 
-#### **Technical Partnership Opportunities**
+#### **Proposed Technical Partnership**
 1. **Co-Engineering**: Arm provides early access to next-gen core designs; MielinOS optimizes for them pre-launch
 2. **Joint Benchmarking**: Publish papers showing MielinOS + Neoverse outperforms x86 + NVIDIA for certain workloads
 3. **Developer Evangelism**: Arm's developer programs promote MielinOS workshops and certifications
@@ -749,8 +753,8 @@ The AI revolution has been dominated by NVIDIA GPUs. Arm processors, despite pow
 Current cloud AI is centralized, energy-intensive, and vulnerable to failures. ASI requires a resilient, distributed substrate.
 
 #### **Solution: MielinOS as ASI's Nervous System**
-- **Resilience**: Proven in Laos with unstable power/connectivity—perfect for ASI robustness requirements
-- **Efficiency**: Rust + Unikernel = 10x lower memory overhead vs containers; critical for planetary scale
+- **Resilience**: Designed for unstable power and connectivity (Laos is a planned pilot region)—matching ASI robustness requirements
+- **Efficiency**: Rust + Unikernel targets 10x lower memory overhead vs containers; critical for planetary scale
 - **Autonomy**: Self-healing mesh aligns with ASI's need for zero-human-intervention systems
 
 #### **Strategic Alignment with SoftBank Vision**
@@ -760,12 +764,12 @@ Current cloud AI is centralized, energy-intensive, and vulnerable to failures. A
    - **AI Startups**: Build agents on MielinOS platform
 
 2. **Geographic Expansion**:
-   - **Southeast Asia**: Laos pilot demonstrates emerging market viability
-   - **Japan**: Smart city deployments (Fukuoka, Tsukuba)
+   - **Southeast Asia**: A planned Laos pilot would test emerging-market viability
+   - **Japan**: Smart city deployments (candidate cities: Fukuoka, Tsukuba)
    - **Global South**: Leapfrog legacy infrastructure with mesh networks
 
 3. **Sustainability Goals**:
-   - 50% energy reduction supports SoftBank's carbon neutrality targets
+   - Targeted 50% energy reduction would support SoftBank's carbon neutrality targets
    - Utilization of idle compute reduces e-waste
 
 #### **Business Models**
@@ -780,15 +784,15 @@ Current cloud AI is centralized, energy-intensive, and vulnerable to failures. A
 
 #### **Phase 1: Technical Validation (2026)**
 - Open-source release of core platform
-- Academic partnerships (MIT, Stanford, Tokyo University)
+- Academic partnerships (candidates: MIT, Stanford, the University of Tokyo)
 - Conference presentations (OSDI, EuroSys, ArmTechCon)
 - Publish benchmark papers
 
-#### **Phase 2: Pilot Deployments (2026)**
-- **Smart Cities**: Fukuoka IoT sensor mesh
-- **Industrial IoT**: Factory automation with Fanuc/Yaskawa
+#### **Phase 2: Pilot Deployments (Planned)**
+- **Smart Cities**: IoT sensor mesh (candidate city: Fukuoka)
+- **Industrial IoT**: Factory automation (target sector)
 - **Agriculture**: Precision farming in Southeast Asia
-- **Disaster Response**: Expand Laos monitoring system
+- **Disaster Response**: Disaster monitoring pilot in Laos
 
 #### **Phase 3: Enterprise Adoption (2027+)**
 - **Fortune 500 Customers**: Target manufacturing, logistics, telco sectors
@@ -802,7 +806,10 @@ Current cloud AI is centralized, energy-intensive, and vulnerable to failures. A
 
 ### **7.1 Comparison with Existing Systems**
 
-| Feature | MielinOS | Kubernetes + Docker | AWS Lambda | KubeEdge |
+MielinOS figures are design targets, not published benchmark results. Figures for other systems are
+indicative.
+
+| Feature | MielinOS (target) | Kubernetes + Docker | AWS Lambda | KubeEdge |
 |---------|----------|---------------------|------------|----------|
 | **Migration Latency** | <10ms | 10-60s | N/A (stateless) | 5-30s |
 | **Memory Overhead** | <100MB | 500MB-2GB | 128MB min | 300MB-1GB |
@@ -812,11 +819,11 @@ Current cloud AI is centralized, energy-intensive, and vulnerable to failures. A
 | **Language** | Rust | Go/C | Various | Go |
 | **Boot Time** | <100ms | Minutes | Seconds | Minutes |
 
-### **7.2 Why MielinOS Wins**
+### **7.2 Where MielinOS Aims to Win**
 
 **Vs Kubernetes:**
-- 100x faster cold starts
-- 10x lower memory usage
+- Target: 100x faster cold starts
+- Target: 10x lower memory usage
 - Native edge support (Kubernetes requires >2GB RAM)
 
 **Vs Serverless (Lambda, Cloud Functions):**
@@ -966,7 +973,7 @@ In the ASI era, every device becomes a neuron. Every network link becomes an axo
 A: Memory safety without garbage collection overhead. Critical for real-time embedded systems.
 
 **Q: Why WebAssembly instead of containers?**
-A: 100x faster cold starts, deterministic sandboxing, language-agnostic.
+A: Much faster cold starts (target: 100x), deterministic sandboxing, language-agnostic.
 
 **Q: Can I run existing Docker containers on MielinOS?**
 A: Not directly. You'll need to compile your app to Wasm. We provide migration tools.
@@ -981,7 +988,7 @@ A: ROS is a messaging framework; MielinOS is a full OS. They could be complement
 A: Core platform is Apache 2.0 licensed. Enterprise control plane (MielinCloud) is proprietary.
 
 **Q: When can I deploy this in production?**
-A: v1.0 target is Q4 2026. Early access program available Q2 2026.
+A: Production readiness is planned for v1.0. The current version is 0.1.0; an early access program is planned.
 
 ---
 
