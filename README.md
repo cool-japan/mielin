@@ -120,9 +120,25 @@ MielinOS uses a layered architecture inspired by biological neural networks:
 | Apple Silicon | AArch64 | ✅ Full support |
 | Intel/AMD | x86_64 | ✅ Full support |
 | Raspberry Pi | AArch64/Arm | ✅ Full support |
-| STM32 | Cortex-M | ✅ Embedded support |
-| ESP32 | RISC-V/Xtensa | ✅ Embedded support |
+| STM32 | Cortex-M | ⚠️ Experimental (does not build yet) |
+| ESP32 | RISC-V/Xtensa | ⚠️ Experimental (RISC-V does not build yet; Xtensa untested) |
 | SiFive | RISC-V 64 | ⚠️ Experimental |
+
+#### Bare-metal (`no_std`) targets
+
+The `mielin` crate requires `std`, because `mielin-cells`, `mielin-mesh-core`, `mielin-mesh-wire`
+and `mielin-wasm` do. On 64-bit bare metal, depend on the individual crates instead, with
+`default-features = false`:
+
+| Target | `mielin-hal` | `mielin-rt` | `mielin-tensor` |
+|--------|--------------|-------------|-----------------|
+| `aarch64-unknown-none` | ✅ Builds | ✅ Builds | ✅ Builds |
+| `riscv64gc-unknown-none-elf` | ✅ Builds | ✅ Builds | ✅ Builds |
+| `x86_64-unknown-none` | ✅ Builds | ✅ Builds | ❌ Not yet |
+| 32-bit Cortex-M and RISC-V | ❌ Not yet | ❌ Not yet | ❌ Not yet |
+
+The 32-bit targets lack the 64-bit atomics (`AtomicU64`) these crates currently use.
+"Builds" means the crate compiles for the target; it does not imply testing on hardware.
 
 ### Vector Extensions
 
