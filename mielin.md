@@ -10,7 +10,7 @@
 
 In the human nervous system, the evolutionary breakthrough that dramatically increased signal transmission speed was **myelination**. As we enter the era of **ASI (Artificial Super Intelligence)**, where hundreds of billions of devices will be interconnected, traditional heavyweight and slow operating systems (Linux/Windows) become evolutionary bottlenecks that impede progress.
 
-**MielinOS** is the "myelin sheath" for software. This Rust-powered Unikernel insulates AI agents (Cells) from hardware complexity and enables **"Saltatory Conduction"** (ultra-high-speed migration) across heterogeneous nodes—from smart lightbulbs to supercomputers.
+**MielinOS** is the "myelin sheath" for software. This Rust-powered Unikernel insulates AI agents (Cells) from hardware complexity and is designed to enable **"Saltatory Conduction"** (ultra-high-speed migration) across heterogeneous nodes—ultimately from smart lightbulbs to supercomputers.
 
 ### **0.2 The Problem**
 
@@ -28,7 +28,7 @@ MielinOS reimagines the operating system as a **neural substrate** for autonomou
 
 - **Lightweight**: Sub-100KB kernel footprint via Rust `no_std` Unikernel design
 - **Fast Migration**: Nanosecond-scale agent startup/freeze via WebAssembly state serialization
-- **Hardware Agnostic**: Single binary runs on Arm (Cortex-A/M), RISC-V, x86 via HAL abstraction
+- **Hardware Agnostic**: One codebase for 64-bit Arm, RISC-V and x86 via HAL abstraction; 32-bit microcontroller support (Cortex-M, ESP32) is planned
 - **Autonomous**: P2P mesh network enables self-healing, self-organizing distributed systems
 - **Tensor-Native**: Kernel-level awareness of matrix accelerators (Arm SVE2/SME, NPUs)
 
@@ -61,7 +61,7 @@ MielinOS eliminates the traditional kernel-space/user-space boundary, operating 
 │          Rust Unikernel / Async Runtime / TensorLogic       │
 ├─────────────────────────────────────────────────────────────┤
 │ Layer 0: Hardware (The Axon)                                │
-│          Arm (Graviton, Cortex-A/M) / RISC-V / x86         │
+│          Arm (Graviton, Cortex-A) / RISC-V / x86           │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -99,17 +99,17 @@ The actual AI agents, encapsulated as WebAssembly containers:
 Ultra-thin Rust abstraction layer that shields agents from hardware complexity:
 
 * **MielinCore**: Full-featured kernel for Cortex-A, RISC-V application processors, x86
-* **MielinRT**: Embedded runtime for Cortex-M microcontrollers with limited memory
+* **MielinRT**: Embedded runtime for memory-limited devices; Cortex-M support is in development
 * **Zero-Copy I/O**: Direct memory access for sensors/actuators via DMA integration
 * **Async-First**: Built on `async`/`await` for cooperative multitasking with minimal overhead
 * **TensorLogic**: Kernel-level scheduler that understands matrix operations and memory requirements
 
 #### **Layer 0: Hardware (The Axon)**
 
-Physical compute nodes ranging from microcontrollers to cloud instances:
+Physical compute nodes, from edge devices to cloud instances:
 
 * **Arm Cortex-A** (Raspberry Pi, AWS Graviton, mobile SoCs)
-* **Arm Cortex-M** (IoT sensors, smart home devices, industrial controllers)
+* **Arm Cortex-M** (planned: IoT sensors, smart home devices, industrial controllers)
 * **RISC-V** (emerging open hardware platforms)
 * **x86/x64** (legacy support for existing cloud infrastructure)
 
@@ -729,7 +729,7 @@ The AI revolution has been dominated by NVIDIA GPUs. Arm processors, despite pow
 #### **Solution: MielinOS Unlocks Neoverse & Cortex**
 - **SVE2/SME Showcase**: MielinOS maximizes Arm's Scalable Vector Extensions, proving CPU-only AI is viable
 - **Trillion Device Vision**: Arm's goal of 1 trillion connected devices needs an OS that treats every device as a first-class compute node—MielinOS delivers this
-- **Edge AI Leadership**: Demonstrates that Cortex-M microcontrollers can participate in distributed ML, not just data collection
+- **Edge AI Leadership**: Aims to demonstrate that Cortex-M microcontrollers can participate in distributed ML, not just data collection
 
 #### **Business Impact**
 - **Licensing Revenue**: More Arm licenses as MielinOS drives demand for SVE2-capable cores
@@ -806,7 +806,7 @@ Current cloud AI is centralized, energy-intensive, and vulnerable to failures. A
 |---------|----------|---------------------|------------|----------|
 | **Migration Latency** | <10ms | 10-60s | N/A (stateless) | 5-30s |
 | **Memory Overhead** | <100MB | 500MB-2GB | 128MB min | 300MB-1GB |
-| **Edge Support** | Cortex-M (32KB RAM) | No | No | Limited (>512MB) |
+| **Edge Support** | 64-bit edge devices (Cortex-M planned) | No | No | Limited (>512MB) |
 | **Heterogeneous HW** | Arm/RISC-V/x86 | x86-centric | x86/Arm64 | x86-centric |
 | **P2P Mesh** | Native | Requires CNI plugins | No | Partial |
 | **Language** | Rust | Go/C | Various | Go |
@@ -825,7 +825,7 @@ Current cloud AI is centralized, energy-intensive, and vulnerable to failures. A
 - Lower latency (no API gateway overhead)
 
 **Vs Edge Computing Platforms (KubeEdge, AWS IoT Greengrass):**
-- Lighter weight (runs on microcontrollers)
+- Lighter weight (microcontroller support planned)
 - True P2P (no cloud dependency)
 - Heterogeneous architecture support
 
