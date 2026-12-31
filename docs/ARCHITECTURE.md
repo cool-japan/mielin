@@ -15,7 +15,7 @@
 
 ## System Overview
 
-MielinOS is a Rust-based unikernel operating system designed for autonomous AI agents to seamlessly traverse across heterogeneous compute platforms—from IoT microcontrollers to cloud clusters—at nanosecond-scale latency.
+MielinOS is a Rust-based unikernel operating system designed to let autonomous AI agents move across heterogeneous compute platforms, from edge devices to cloud clusters, with low latency. Support for 32-bit microcontrollers is planned.
 
 ### Biological Metaphor
 

@@ -908,7 +908,7 @@ indicative.
 ### **For Enterprises**
 - 📞 **Schedule Demo**: See MielinOS in action on your hardware
 - 🧪 **Pilot Program**: Limited slots for early adopters
-- 🤝 **Partnership Inquiries**: enterprise@mielin.os
+- 🤝 **Partnership Inquiries**: contact@cooljapan.tech
 
 ### **For Investors**
 - 📊 **Pitch Deck**: Available under NDA
