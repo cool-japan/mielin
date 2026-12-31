@@ -6,7 +6,10 @@ use crate::types::OperationResult;
 use anyhow::Result;
 use mielin_mesh_core::service::{MeshConfig, MeshService};
 use mielin_mesh_core::{Node, NodeRole};
+use mielin_mesh_wire::transport::QuicTransport;
+use mielin_wasm::live::{AgentNode, LiveLimits, MigrationKey};
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub async fn handle_daemon_command(
@@ -14,11 +17,26 @@ pub async fn handle_daemon_command(
     role: String,
     bootstrap: Option<String>,
     control_listen: SocketAddr,
+    agent_listen: Option<SocketAddr>,
+    migration_key: Option<PathBuf>,
     format: OutputFormat,
 ) -> Result<()> {
     let bind_address: SocketAddr = listen
         .parse()
         .map_err(|e| anyhow::anyhow!("Invalid listen address '{}': {}", listen, e))?;
+
+    let key = migration_key
+        .as_deref()
+        .map(MigrationKey::from_file)
+        .transpose()?;
+    if agent_listen.is_some() && key.is_none() {
+        anyhow::bail!("--agent-listen needs --migration-key: agents are only accepted from nodes with the same key");
+    }
+    let agents = AgentNode::new(LiveLimits::default(), key)?;
+    let agent_transport = match agent_listen {
+        Some(address) => Some(Arc::new(QuicTransport::new(address).await?)),
+        None => None,
+    };
 
     let node_role = match role.to_lowercase().as_str() {
         "core" => NodeRole::Core,
@@ -77,7 +95,22 @@ pub async fn handle_daemon_command(
     };
     println!("{}", render_output(&result, format)?);
 
-    let control_server = ControlServer::new(mesh.clone());
+    if let Some(transport) = agent_transport {
+        let result = OperationResult {
+            success: true,
+            message: format!("Accepting agents on {}", transport.local_addr()?),
+            id: None,
+        };
+        println!("{}", render_output(&result, format)?);
+        let agents = agents.clone();
+        tokio::spawn(async move {
+            if let Err(e) = agents.serve(transport).await {
+                tracing::error!("Agent listener stopped: {}", e);
+            }
+        });
+    }
+
+    let control_server = ControlServer::new(mesh.clone(), agents);
 
     tokio::select! {
         res = control_server.serve(control_listen) => {

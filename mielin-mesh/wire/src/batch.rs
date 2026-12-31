@@ -371,6 +371,7 @@ impl MessageBatcher {
             Message::ProtocolUpgradeResponse { .. } => 128,
             Message::WebSocketUpgrade { .. } => 128,
             Message::WebSocketUpgradeResponse { .. } => 128,
+            Message::LiveMigration { payload, .. } => 32 + payload.len(),
         }
     }
 }

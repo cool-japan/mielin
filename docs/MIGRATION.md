@@ -30,6 +30,120 @@ explicitly rather than described as if it were complete.
 
 ---
 
+## Live Migration of Running Agents
+
+`mielin_wasm::live` moves a *running* WebAssembly agent from one daemon to another. This
+is the part of the system that transfers real runtime state over the network. The numbered
+sections below describe the older snapshot pipeline and the coordinators, which do not.
+
+### Try it
+
+An agent is a module exporting `mielin_step`. State may live anywhere: statics, heap,
+thread-locals. Nothing has to be saved or restored by hand.
+
+```rust
+// agent.rs: rustc -O --target wasm32-unknown-unknown agent.rs
+#![crate_type = "cdylib"]
+use std::cell::RefCell;
+
+thread_local!(static SEEN: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) });
+
+#[no_mangle]
+pub extern "C" fn mielin_step() -> i32 {
+    SEEN.with_borrow_mut(|seen| {
+        seen.push(seen.len() as u64);
+        10 // call again in 10 ms
+    })
+}
+```
+
+```bash
+# The same key file must be on every node that exchanges agents.
+head -c 32 /dev/urandom > migration.key && chmod 600 migration.key
+
+# Node A
+mielinctl daemon --listen 127.0.0.1:9100 --control-listen 127.0.0.1:9101 \
+  --agent-listen 127.0.0.1:9102 --migration-key migration.key
+# Node B
+mielinctl daemon --listen 127.0.0.1:9200 --control-listen 127.0.0.1:9201 \
+  --agent-listen 127.0.0.1:9202 --migration-key migration.key
+
+mielinctl agent deploy agent.wasm --daemon 127.0.0.1:9101
+mielinctl agent migrate <AGENT_ID> 127.0.0.1:9202 --daemon 127.0.0.1:9101
+mielinctl agent list --daemon 127.0.0.1:9201
+```
+
+The step count goes on where it was, and node A can be shut down afterwards.
+
+### The agent's side
+
+| Export | Meaning |
+|---|---|
+| `mielin_step: () -> i32` | Required. One unit of work. Returns 0 to be called again at once, *n* > 0 to be called again after *n* ms, -1 when finished; any other value is a failure. |
+| `mielin_init: () -> ()` | Optional. Runs once in the agent's life, never again after a migration. `_initialize` is treated the same way. |
+
+Migration happens between two steps, so steps should be short: the pause cannot begin before
+the current one returns. A step that uses up its fuel fails the agent.
+
+**What moves:** every linear memory, every mutable global (also private ones), tensors, the
+random generator, the environment, the instance id and the monotonic clock, which never runs
+backwards.
+
+**What is refused**, at deployment and with a reason: modules that modify tables or drop
+segments at run time, mutable reference globals, shared memory, threads, components, WASI and
+other imports besides the `mielin` host functions. Open sockets and files do not exist for
+these agents and therefore do not move.
+
+### Procedure
+
+1. The target checks key and limits, receives the module and compiles it. The agent runs on.
+2. Memory is copied while the agent runs. Pages (4 KiB) changed meanwhile are sent again, for
+   up to 8 rounds or until at most 64 pages are left.
+3. The agent pauses. The last pages, globals and host state are sent; the target rebuilds the
+   agent and compares checksums over all of it.
+4. The source commits. From then on only the target runs the agent, and the source drops it.
+
+Any failure before step 4 leaves the agent running at the source. If the answer to the commit
+is lost, the source asks the target how it ended, and asking also forbids a commit that has not
+been processed yet. If the target cannot be reached at all, the agent stays paused at the source
+with status `InDoubt`: check the target, then `mielinctl agent resume` or `stop` the copy at the
+source. Resuming it automatically could run the agent twice. A
+target that was restarted meanwhile has lost the agent; it answers "aborted", and the source
+resumes from the state it kept.
+
+### Measurements
+
+Release build, both daemons on one 4-core machine, over loopback:
+
+| Agent memory | Paused | Whole migration | Sent |
+|---|---|---|---|
+| 1.1 MB (the agent above) | 4.4-4.7 ms | 0.1 s | 0.5 MB |
+| 20 MB, incompressible, 1% packet loss | 82 ms | 5.2 s | 36 MB |
+| 20 MB, incompressible, 5% packet loss | 5.3 s | 16 s | 59 MB |
+| 100 MB, incompressible, constantly written | 279-293 ms | 15-16 s | 162 MB |
+
+If an agent changes memory faster than the link carries it away, copying cannot catch up and the
+remainder is sent during the pause, as in the 5% row. Between machines the network adds to this: frames of about 50 KB are acknowledged one by one,
+so each costs a round trip, of which up to about ten fall into the pause.
+
+### Security
+
+- Nodes accept agents only from holders of the shared key. Session keys are derived per
+  migration, and frames are encrypted with AES-256-GCM and bound to their position.
+- **Holding the key means being able to run code (sandboxed) on every node that has it.** Use
+  random bytes, not a password, and one key per trust domain.
+- The control plane has no login. It changes agents only when it listens on a loopback address
+  (the default); on any other address it is read-only.
+- Limits per agent: 32 MiB module, 256 MiB memory, 16 M tensor elements.
+
+### Not included
+
+- Nothing decides *by itself* to move an agent: policies are not connected to this mechanism.
+- Agents are lost when their daemon stops. There is no persistence.
+- Only `mielinctl` daemons on servers and PCs take part, not the bare-metal kernel.
+
+---
+
 ## Table of Contents
 
 1. [Overview and Goals](#1-overview-and-goals)
@@ -816,7 +930,8 @@ Three further runnable references build on the same pipeline:
 For anyone extending this subsystem, the following are real, code-verified gaps
 rather than design choices to preserve:
 
-- **`wasm_state` is never populated.** `MigrationSnapshot::capture` always sets
+- **`wasm_state` is never populated.** (This concerns the snapshot pipeline; running
+  agents move as described in [Live Migration](#live-migration-of-running-agents).) `MigrationSnapshot::capture` always sets
   `wasm_state: vec![]`, and `restore()` never attempts to load linear memory
   back into the new `Agent`. Only the WASM binary (code) and `Policy` actually
   survive a `MigrationSnapshot` round trip today; runtime memory state does not.

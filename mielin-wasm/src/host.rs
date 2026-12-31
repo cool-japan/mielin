@@ -1,12 +1,13 @@
 //! Host functions and capabilities
 
-use crate::system::{HasSystemState, SystemHostFunctions, SystemState};
+use crate::system::{HasSystemState, SystemHostFunctions, SystemImage, SystemState};
 use crate::wasi::WasiContext;
 use mielin_hal::capabilities::HardwareCapabilities;
 use mielin_tensor::{Tensor, TensorRuntime};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use wasmtime::{Caller, Linker};
+use wasmtime::{Caller, Linker, StoreLimits};
 
 /// Host state accessible to WASM agents
 pub struct HostState {
@@ -14,6 +15,7 @@ pub struct HostState {
     tensors: Arc<Mutex<TensorStore>>,
     system_state: SystemState,
     wasi_context: Option<Arc<WasiContext>>,
+    limits: StoreLimits,
 }
 
 impl HostState {
@@ -23,6 +25,7 @@ impl HostState {
             tensors: Arc::new(Mutex::new(TensorStore::new())),
             system_state: SystemState::new(),
             wasi_context: None,
+            limits: StoreLimits::default(),
         }
     }
 
@@ -33,6 +36,7 @@ impl HostState {
             tensors: Arc::new(Mutex::new(TensorStore::new())),
             system_state: SystemState::with_seed(seed),
             wasi_context: None,
+            limits: StoreLimits::default(),
         }
     }
 
@@ -43,6 +47,7 @@ impl HostState {
             tensors: Arc::new(Mutex::new(TensorStore::new())),
             system_state: SystemState::new(),
             wasi_context: Some(Arc::new(wasi)),
+            limits: StoreLimits::default(),
         }
     }
 
@@ -57,6 +62,7 @@ impl HostState {
             tensors: Arc::new(Mutex::new(TensorStore::new())),
             system_state: SystemState::with_seed(seed),
             wasi_context: Some(Arc::new(wasi)),
+            limits: StoreLimits::default(),
         }
     }
 
@@ -75,6 +81,78 @@ impl HostState {
     pub fn wasi_context(&self) -> Option<&Arc<WasiContext>> {
         self.wasi_context.as_ref()
     }
+
+    pub(crate) fn set_limits(&mut self, limits: StoreLimits, max_tensor_elements: usize) {
+        self.limits = limits;
+        lock(&self.tensors).max_elements = max_tensor_elements;
+    }
+
+    pub(crate) fn limits_mut(&mut self) -> &mut StoreLimits {
+        &mut self.limits
+    }
+
+    /// Capture the host-side state an agent can observe.
+    pub(crate) fn capture_image(&self) -> HostImage {
+        let store = lock(&self.tensors);
+        let mut tensors: Vec<TensorImage> = store
+            .tensors
+            .iter()
+            .map(|(id, tensor)| TensorImage {
+                id: *id,
+                shape: tensor.shape().to_vec(),
+                bits: tensor.data().iter().map(|v| v.to_bits()).collect(),
+            })
+            .collect();
+        tensors.sort_by_key(|t| t.id);
+        HostImage {
+            tensors,
+            next_tensor_id: store.next_id,
+            system: self.system_state.capture_image(),
+        }
+    }
+
+    /// Replace the host-side state with a captured one.
+    pub(crate) fn restore_image(&self, image: HostImage) -> Result<(), String> {
+        let mut store = lock(&self.tensors);
+        store.clear();
+        for TensorImage { id, shape, bits } in image.tensors {
+            if id == 0 || id >= image.next_tensor_id {
+                return Err("tensor identifier out of range".to_string());
+            }
+            if !store.can_hold(&shape) {
+                return Err("tensor limit exceeded".to_string());
+            }
+            let data = bits.into_iter().map(f32::from_bits).collect();
+            let tensor =
+                Tensor::from_vec(data, shape).ok_or("tensor data does not match its shape")?;
+            store.tensors.insert(id, tensor);
+        }
+        store.next_id = image.next_tensor_id;
+        drop(store);
+        self.system_state.restore_image(image.system);
+        Ok(())
+    }
+}
+
+fn lock(tensors: &Mutex<TensorStore>) -> std::sync::MutexGuard<'_, TensorStore> {
+    tensors
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TensorImage {
+    id: u32,
+    shape: Vec<usize>,
+    bits: Vec<u32>,
+}
+
+/// Host-side agent state in transferable form.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct HostImage {
+    tensors: Vec<TensorImage>,
+    next_tensor_id: u32,
+    system: SystemImage,
 }
 
 impl HasSystemState for HostState {
@@ -87,6 +165,7 @@ impl HasSystemState for HostState {
 pub struct TensorStore {
     tensors: HashMap<u32, Tensor<f32>>,
     next_id: u32,
+    max_elements: usize,
 }
 
 impl TensorStore {
@@ -94,7 +173,18 @@ impl TensorStore {
         Self {
             tensors: HashMap::new(),
             next_id: 1,
+            max_elements: usize::MAX,
         }
+    }
+
+    /// Whether a further tensor of this shape fits the element limit.
+    fn can_hold(&self, shape: &[usize]) -> bool {
+        let used: usize = self.tensors.values().map(|t| t.data().len()).sum();
+        shape
+            .iter()
+            .try_fold(1usize, |n, d| n.checked_mul(*d))
+            .and_then(|n| n.checked_add(used))
+            .is_some_and(|n| n <= self.max_elements)
     }
 
     pub fn allocate(&mut self, tensor: Tensor<f32>) -> u32 {
@@ -190,12 +280,15 @@ impl HostFunctions {
                     })
                     .collect();
 
-                let tensor = Tensor::zeros(shape);
                 let mut store = caller
                     .data()
                     .tensors()
                     .lock()
                     .expect("Tensor store lock poisoned");
+                if !store.can_hold(&shape) {
+                    return 0;
+                }
+                let tensor = Tensor::zeros(shape);
                 store.allocate(tensor) as i32
             },
         )?;
@@ -226,12 +319,15 @@ impl HostFunctions {
                     })
                     .collect();
 
-                let tensor = Tensor::ones(shape);
                 let mut store = caller
                     .data()
                     .tensors()
                     .lock()
                     .expect("Tensor store lock poisoned");
+                if !store.can_hold(&shape) {
+                    return 0;
+                }
+                let tensor = Tensor::ones(shape);
                 store.allocate(tensor) as i32
             },
         )?;
@@ -298,6 +394,10 @@ impl HostFunctions {
                     None => return 0,
                 };
 
+                if !store_guard.can_hold(a.shape()) {
+                    return 0;
+                }
+
                 let result = match caller.data().tensor_runtime().ops().add(&a, &b) {
                     Some(r) => r,
                     None => return 0,
@@ -325,6 +425,12 @@ impl HostFunctions {
                     Some(t) => t.clone(),
                     None => return 0,
                 };
+
+                if let ([rows, _], [_, cols]) = (a.shape(), b.shape()) {
+                    if !store_guard.can_hold(&[*rows, *cols]) {
+                        return 0;
+                    }
+                }
 
                 let result = match caller.data().tensor_runtime().ops().matmul(&a, &b) {
                     Some(r) => r,

@@ -45,6 +45,10 @@ impl WasmExecutor {
         Ok(Self { engine, linker })
     }
 
+    pub(crate) fn linker(&self) -> &Linker<HostState> {
+        &self.linker
+    }
+
     pub fn engine(&self) -> &Engine {
         &self.engine
     }

@@ -190,6 +190,12 @@ pub enum Message {
     WebSocketUpgradeResponse {
         response: websocket::UpgradeResponse,
     },
+    /// Frame of a live agent migration, opaque to the mesh. The payload is
+    /// authenticated end to end by the two nodes involved.
+    LiveMigration {
+        migration_id: [u8; 16],
+        payload: Vec<u8>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

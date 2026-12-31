@@ -12,7 +12,7 @@ MielinOS provides a complete platform for building, deploying, and managing dist
 
 - **Microkernel Architecture**: Minimal trusted computing base with capability-based security
 - **Neural Mesh Networking**: Kademlia-based DHT with QUIC transport for agent communication
-- **Live Agent Migration**: Seamless state transfer between nodes with zero downtime
+- **Live Agent Migration**: Running WebAssembly agents move between daemons with their complete state, pausing for milliseconds ([how it works and what it needs](./docs/MIGRATION.md#live-migration-of-running-agents))
 - **Hardware Abstraction**: Unified interface across Arm, RISC-V, x86, and embedded platforms
 - **WebAssembly Sandboxing**: Portable agent execution with strong isolation guarantees
 - **Tensor Acceleration**: Hardware-aware ML operations with SVE2, AVX512, NPU support
@@ -148,7 +148,7 @@ The 32-bit targets lack the 64-bit atomics (`AtomicU64`) these crates currently 
 
 ### Key Capabilities
 
-- **Agent Migration**: Live state transfer between nodes
+- **Agent Migration**: Encrypted live transfer of step-based agents between nodes (memory, globals, tensors, random generator)
 - **Mesh Networking**: Decentralized peer discovery and routing
 - **Fault Tolerance**: Automatic failover and recovery
 - **Multi-tenancy**: Namespace isolation and resource quotas
@@ -294,7 +294,8 @@ cargo bench -p benches
 - ✅ Tensor operations with SIMD
 
 ### Phase 2: "Ranvier" (v0.2.x) - Q3-Q4 2026
-- [ ] Live agent migration
+- [x] Live agent migration for step-based WASM agents
+- [ ] Automatic, policy-driven live migration
 - [ ] Multi-region deployment
 - [ ] GPU/NPU acceleration
 - [ ] Distributed tracing

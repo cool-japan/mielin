@@ -9,7 +9,8 @@ Wasmtime-based runtime for executing agent code with capability-based security.
 - **Wasmtime Integration**: Production-grade WebAssembly runtime
 - **Module Compilation**: Ahead-of-time and just-in-time compilation
 - **Capability Security**: Fine-grained permission system
-- **Memory Snapshots**: Capture agent state for migration
+- **Live Migration**: Move running agents between nodes with their complete state (`live` module, see [docs/MIGRATION.md](../docs/MIGRATION.md#live-migration-of-running-agents))
+- **Memory Snapshots**: Inspect an agent's initial memory
 - **Module Validation**: Verify WASM modules before execution
 
 ## Usage
@@ -162,10 +163,10 @@ let executor = WasmExecutor::new()?;
 // Execute agent
 executor.execute(&agent)?;
 
-// Suspend and capture memory
+// Capture the initial memory of a fresh instance
 let memory_snapshot = executor.suspend(&agent)?;
 
-// Use snapshot for migration
+// To move a running agent use the `live` module instead
 println!("Captured {} bytes of memory", memory_snapshot.len());
 ```
 

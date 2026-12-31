@@ -544,6 +544,7 @@ impl PriorityQueue {
             Message::ProtocolUpgradeResponse { .. } => Priority::High,
             Message::WebSocketUpgrade { .. } => Priority::Normal,
             Message::WebSocketUpgradeResponse { .. } => Priority::Normal,
+            Message::LiveMigration { .. } => Priority::High,
         }
     }
 }

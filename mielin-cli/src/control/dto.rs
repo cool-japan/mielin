@@ -28,12 +28,16 @@ pub struct PeerInfo {
     pub last_seen_secs: u64,
 }
 
-/// Agent information for the agents endpoint
+/// Agent running on this node
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentInfo {
     pub agent_id: String,
     pub node_id: String,
-    pub address: String,
+    pub status: String,
+    /// Steps run so far, on all nodes the agent has been on
+    pub steps: u64,
+    pub memory_bytes: usize,
+    pub error: Option<String>,
 }
 
 /// Migration statistics response
@@ -45,13 +49,6 @@ pub struct MigrationStats {
     pub failed: u64,
 }
 
-/// Request to deploy a new WASM agent
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DeployRequest {
-    pub wasm_bytes: Vec<u8>,
-    pub agent_id: Option<String>,
-}
-
 /// Response after deploying an agent
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeployResponse {
@@ -60,14 +57,18 @@ pub struct DeployResponse {
 
 /// Request to migrate an agent to another node
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MigrationRequest {
-    pub agent_id: String,
-    pub target_node: String,
+pub struct MigrateRequest {
+    /// Address given to the target daemon as `--agent-listen`
+    pub target: std::net::SocketAddr,
 }
 
-/// Acknowledgement of a migration request
+/// Outcome of a completed migration
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MigrationAck {
-    pub migration_id: String,
-    pub status: String,
+pub struct MigrateResponse {
+    pub agent_id: String,
+    /// Copy rounds made while the agent kept running
+    pub rounds: u32,
+    pub bytes_sent: u64,
+    pub downtime_ms: f64,
+    pub total_ms: f64,
 }

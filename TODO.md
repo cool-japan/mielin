@@ -215,20 +215,20 @@ the tractable gaps. Full workspace after the pass: **build 0 warnings, `clippy -
 - `certs/ca.rs` OCSP — returns `RevocationStatus::Unknown` with an explicit "not implemented" reason; no silent "valid" pass. (Real OCSP client still TODO.)
 - `migration/types/core.rs` `wasm_state` — `restore()` now errors if asked to drop non-empty runtime memory; loudly documents that mielin-cells embeds no WASM runtime. (Real cross-node WASM-memory transfer still TODO.)
 - `migration/types/validation.rs` `agent_responsive` — now computed from a real `AgentState::is_active()` check; defaults to `false`/unknown, never fabricated `true`.
-- `mielin-cli` `agent deploy/migrate/stop/logs/exec` — now return an honest "requires a live daemon; not yet supported over the control plane" error instead of a fake success; `list/inspect` labeled `[sample/mock]`. (Real control-plane POST endpoints still TODO.)
+- `mielin-cli` `agent deploy/migrate/stop/logs/exec` — now return an honest "requires a live daemon; not yet supported over the control plane" error instead of a fake success; `list/inspect` labeled `[sample/mock]`. (Deploy/list/inspect/migrate/pause/resume/stop now work with `--daemon`; logs/create/exec still TODO.)
 
 **STILL DEFERRED — genuine dedicated feature work (NOT attempted; faking it would be a new fabrication):**
 - `partition.rs` `SplitBrainDetected` — honestly left unwired (single-view detector can't determine multiple partitions without a new mechanism).
 - mesh-core `routing.rs` empty `RoutingTable` / flat-HashMap DHT (real Kademlia k-buckets); gossip **network** dissemination (currently logging-only; anti-entropy via SyncRequest/Response does work); `discovery.rs`/DNS real peer exchange.
-- Real cross-node agent migration byte transfer (`MigrationCoordinator` is still `sleep()`-scaffolded) + real CLI control-plane POST endpoints + docker-compose container meshing (127.0.0.1 hardcode).
+- Live migration of running agents and the control-plane endpoints for it are **done** (`mielin-wasm/src/live`, `mielinctl agent … --daemon`, docs/MIGRATION.md). Still open: connecting migration policies to it, replacing the `sleep()`-scaffolded `MigrationCoordinator`s with it, agent persistence across daemon restarts, docker-compose container meshing (127.0.0.1 hardcode).
+- oxiquic-transport 0.2.1 (upstream): never returns credit for finished streams, does not retransmit lost MAX_DATA/MAX_STREAM_DATA, and silently drops stream data when a reader is 64 chunks behind. `live/channel.rs` works around all three; other users of `QuicConnection` stay exposed for long-lived connections and messages above about 60 KB.
 - Cosmetic/smaller: duplicate type names (`ProtocolVersion`×2, `Capability`×2), unused `wire_formats.rs WireSerializer`, `ProtocolHandler::handle_message` placeholder, missing `MigrationManager::cancel_migration`, `cert_rotation` hot-swap, `mtls` pin no-op / `CertChainVerifier` unenforced fields, transitive `ring` (upstream).
 
 ### Original gap catalog (as discovered by the doc-grounding pass), grouped by subsystem:
 
 ### CLI (mielin-cli) — headline deliverable is largely MOCK
-- `mielinctl agent deploy/create/migrate/stop/list/inspect` make **no network call** — they mint a
-  UUID and print a mock `OperationResult` (`commands/agent.rs` never imports `ControlClient`; the
-  axum control server registers only GET routes — no POST deploy/migrate endpoint exists).
+- ~~`mielinctl agent deploy/migrate/stop/list/inspect` make no network call~~ — resolved: they act on the
+  daemon given with `--daemon`. `agent create/logs/exec` still have no daemon support.
 - Most `node/cluster/registry/gossip/migrate *` subcommands render hard-coded or `rand`-generated
   data, not live daemon state. Only `mesh status/peers --daemon <addr>` and `node config` truly
   talk to the daemon — yet mielin-cli/TODO.md marks "actual node connection" / "actual mesh status
@@ -240,6 +240,8 @@ the tractable gaps. Full workspace after the pass: **build 0 warnings, `clippy -
   to `127.0.0.1` regardless of `--port`.
 
 ### Agent migration (mielin-cells) — headline feature is a simulation
+- **Resolved for step-based agents by `mielin_wasm::live`.** The points below still hold for the older
+  `MigrationSnapshot` pipeline and the coordinators.
 - `MigrationSnapshot::capture` never populates `wasm_state`; `restore()` never loads it → only
   code + policy survive a migration, **not runtime agent memory**.
 - Both mesh `MigrationCoordinator`s (wire + core) are phase/telemetry scaffolds using

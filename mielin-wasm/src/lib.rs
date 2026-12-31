@@ -13,6 +13,7 @@ pub mod extensions;
 pub mod filesystem;
 pub mod host;
 pub mod jit;
+pub mod live;
 pub mod memory;
 pub mod module;
 pub mod network;

@@ -28,15 +28,25 @@ anyhow.workspace = true
 thiserror.workspace = true
 rand.workspace = true
 oxiarc-lz4.workspace = true
+oxicode.workspace = true
+oxicrypto-aead.workspace = true
+oxicrypto-core.workspace = true
+oxicrypto-hash.workspace = true
+oxicrypto-kdf.workspace = true
+oxicrypto-rand.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
 
 mielin-cells.workspace = true
+mielin-mesh-wire.workspace = true
 mielin-hal.workspace = true
 mielin-tensor.workspace = true
 
 [dev-dependencies]
 rstest.workspace = true
 wat.workspace = true
-tokio.workspace = true
 tempfile.workspace = true
 criterion.workspace = true
 

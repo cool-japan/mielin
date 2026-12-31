@@ -40,9 +40,26 @@ impl fmt::Display for CliError {
 
 impl std::error::Error for CliError {}
 
+/// A running daemon answered a request with this explanation why it failed.
+#[derive(Debug)]
+pub struct DaemonRefusal(pub String);
+
+impl fmt::Display for DaemonRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for DaemonRefusal {}
+
 /// Convert anyhow::Error to user-friendly message
 pub fn format_error(error: &anyhow::Error) -> String {
     let error_str = error.to_string();
+
+    // The daemon knows the reason; guessing from its words could only hide it.
+    if error.is::<DaemonRefusal>() {
+        return error_str;
+    }
 
     if error_str.contains("timed out") || error_str.contains("timeout") {
         "Operation timed out. Try increasing the timeout with: \
@@ -95,6 +112,13 @@ mod tests {
 
         let error = CliError::Timeout("30s".to_string());
         assert_eq!(error.to_string(), "Operation timed out: 30s");
+    }
+
+    #[test]
+    fn test_format_error_keeps_the_daemons_reason() {
+        let reason = "outcome unknown, agent left paused: connect timeout";
+        let error = anyhow::Error::new(DaemonRefusal(reason.to_string()));
+        assert_eq!(format_error(&error), reason);
     }
 
     #[test]

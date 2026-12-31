@@ -29,7 +29,7 @@ pub enum MeshCommands {
 }
 
 /// Resolve daemon address from CLI arg or `MIELIN_DAEMON` environment variable.
-fn resolve_daemon(arg: Option<String>) -> Option<String> {
+pub(super) fn resolve_daemon(arg: Option<String>) -> Option<String> {
     arg.or_else(|| std::env::var("MIELIN_DAEMON").ok())
 }
 
@@ -103,7 +103,7 @@ pub async fn handle_mesh_command(action: MeshCommands, format: OutputFormat) -> 
 /// Normalise a daemon address into a base URL.
 ///
 /// If the user supplies a bare `host:port` without a scheme we prepend `http://`.
-fn daemon_base_url(addr: &str) -> String {
+pub(super) fn daemon_base_url(addr: &str) -> String {
     if addr.starts_with("http://") || addr.starts_with("https://") {
         addr.to_string()
     } else {

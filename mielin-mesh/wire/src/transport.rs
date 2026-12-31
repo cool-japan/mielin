@@ -30,8 +30,18 @@ const CONNECTION_TIMEOUT: Duration = Duration::from_secs(10);
 // mesh links where long-idle connections would otherwise be silently dropped
 // by intermediate NAT boxes.
 // ---------------------------------------------------------------------------
+//
+// Every message takes a unidirectional stream of its own, and oxiquic-transport 0.2
+// neither returns the credit of finished streams nor lets a stream outgrow its initial
+// window. The defaults would therefore stall a connection after 100 messages and on any
+// message above 1 MiB. This only postpones the stall; see `mielin_wasm::live` for a user
+// that changes connections before it.
 fn mesh_transport_config() -> TransportConfig {
-    TransportConfig::default().keep_alive_interval(Some(Duration::from_secs(15)))
+    TransportConfig::default()
+        .keep_alive_interval(Some(Duration::from_secs(15)))
+        .max_concurrent_uni_streams(1 << 16)
+        .stream_receive_window(MAX_MESSAGE_SIZE as u64 + 4096)
+        .receive_window(2 * MAX_MESSAGE_SIZE as u64)
 }
 
 // ---------------------------------------------------------------------------

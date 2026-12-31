@@ -451,7 +451,7 @@ mielinctl node info <node-id>
 # Agent deployment
 mielinctl agent deploy agent.wasm
 mielinctl agent list
-mielinctl agent migrate <agent-id> <target-node>
+mielinctl agent migrate <agent-id> <target-ip:port>
 
 # Mesh inspection
 mielinctl mesh status

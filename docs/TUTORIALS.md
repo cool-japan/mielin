@@ -418,6 +418,10 @@ fn main() {
 
 ## Tutorial 6: Agent Migration End-to-End
 
+> To move a *running* agent between two real daemons, see
+> [Live Migration of Running Agents](./MIGRATION.md#live-migration-of-running-agents). This
+> tutorial covers the older snapshot API, which carries code and policy but no runtime memory.
+
 **Goal:** Walk through MielinOS's "Saltatory Conduction" (跳躍伝導) migration flow — snapshot,
 serialize, transfer, restore — exactly as `examples/agent-migration` does it.
 
@@ -1089,17 +1093,17 @@ cargo run -p mielin-cli -- mesh peers --daemon 127.0.0.1:8081
 cargo run -p mielin-cli -- node list
 cargo run -p mielin-cli -- node create --role edge
 cargo run -p mielin-cli -- node join 192.168.1.100:9000
-cargo run -p mielin-cli -- agent deploy ./my-agent.wasm --node <node-id>
-cargo run -p mielin-cli -- agent migrate <agent-id> <target-node>
+cargo run -p mielin-cli -- agent deploy ./my-agent.wasm --daemon 127.0.0.1:8081
+cargo run -p mielin-cli -- agent migrate <agent-id> <target-ip:port> --daemon 127.0.0.1:8081
 ```
 
 Be aware of the current CLI behavior when reading `mielin-cli/src/commands/*.rs`: `mesh status`
 and `mesh peers` accept an optional `--daemon <addr>` and, when given, call the daemon's real HTTP
 control-plane API (`mielin-cli/src/control/client.rs`); without `--daemon` they print illustrative
-mock fixtures (`mock_mesh_status()`/`mock_peer_list()`). `node list` and `agent list` currently
-**always** print mock fixtures (`mock_node_list()`/`mock_agent_list()` in
-`mielin-cli/src/commands/node.rs` / `agent.rs`) regardless of flags — useful for exploring the
-output shape, but not yet wired to a live daemon for those two subcommands.
+mock fixtures (`mock_mesh_status()`/`mock_peer_list()`). The same goes for
+`agent list` and `agent inspect`; `agent deploy/migrate/pause/resume/stop` need `--daemon`.
+`node list` **always** prints mock fixtures (`mock_node_list()` in
+`mielin-cli/src/commands/node.rs`).
 
 **What you learned:**
 - The binary produced by the `mielin-cli` package is called `mielinctl`, not `mielin-cli`.

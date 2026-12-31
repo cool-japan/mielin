@@ -8,7 +8,9 @@ use predicates::prelude::*;
 /// Helper function to create a command for the mielinctl binary
 #[allow(deprecated)]
 fn mielinctl() -> Command {
-    Command::cargo_bin("mielinctl").expect("Failed to find mielinctl binary")
+    let mut cmd = Command::cargo_bin("mielinctl").expect("Failed to find mielinctl binary");
+    cmd.env_remove("MIELIN_DAEMON");
+    cmd
 }
 
 /// Creates a temporary directory for test isolation and returns both the dir and a
@@ -170,11 +172,7 @@ fn test_agent_deploy_requires_live_daemon() {
     cmd.arg("agent").arg("deploy").arg("some.wasm");
     cmd.assert()
         .failure()
-        .stderr(
-            predicate::str::contains("requires a live daemon").and(predicate::str::contains(
-                "not yet supported over the control plane",
-            )),
-        );
+        .stderr(predicate::str::contains("requires a live daemon"));
 }
 
 #[test]
@@ -186,11 +184,7 @@ fn test_agent_migrate_requires_live_daemon() {
         .arg("test-target-node");
     cmd.assert()
         .failure()
-        .stderr(
-            predicate::str::contains("requires a live daemon").and(predicate::str::contains(
-                "not yet supported over the control plane",
-            )),
-        );
+        .stderr(predicate::str::contains("requires a live daemon"));
 }
 
 #[test]
@@ -199,11 +193,7 @@ fn test_agent_stop_requires_live_daemon() {
     cmd.arg("agent").arg("stop").arg("test-agent-id");
     cmd.assert()
         .failure()
-        .stderr(
-            predicate::str::contains("requires a live daemon").and(predicate::str::contains(
-                "not yet supported over the control plane",
-            )),
-        );
+        .stderr(predicate::str::contains("requires a live daemon"));
 }
 
 #[test]

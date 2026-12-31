@@ -105,6 +105,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `examples/embedded-iot`: simulated temperature sensor node, battery lifecycle (100% → 15% → charging), automatic migration on low battery, power-mode transitions
 - Benchmark crate (`benches`): criterion harnesses for SIMD, matrix ops, CLI, quantization, WASM
 
+#### Live agent migration
+- `mielin_wasm::live`: running step-based WebAssembly agents move between nodes with all memories, globals, tensors, random generator and clock; iterative copying while the agent runs, checksums over the rebuilt state, and a commit that never lets an agent run twice
+- Migration traffic is authenticated by a shared key and encrypted (AES-256-GCM, HKDF-SHA256 session keys) over QUIC
+- `mielinctl daemon --agent-listen --migration-key`, and `mielinctl agent deploy/list/inspect/migrate/pause/resume/stop --daemon <ADDRESS>` acting on real agents through new control-plane endpoints; changes are only accepted from the local machine
+- `mielin_mesh_wire::Message::LiveMigration`
+
 ### Changed
 
 #### Pure-Rust Migration (COOLJAPAN Policy)
@@ -128,6 +134,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mielin-mesh-wire`: QUIC connections start with more flow-control credit, so they no longer stall after 100 messages or on the first message above 1 MiB. Long-lived connections and large messages can still stall because of limitations in oxiquic-transport 0.2 (see TODO.md)
 - `MeshNetworkError::CircuitBreakerOpen` now uses `Option<SocketAddr>` instead of the placeholder address `"0.0.0.0:0"`, removing a hardcoded stub and a `.expect()` call from the retry executor
 - REPL `execute_command` now dispatches to real command handlers via `Cli::try_parse_from`, replacing the stub "Command execution in REPL mode is a stub" message; parse errors print usage and return `Ok(())` so the REPL survives bad input
 - `mielinctl monitor events` no longer panics with exit 134 (SIGABRT): renamed the local `output` field to `write_to` (`--write-to`/`-w`) to eliminate the clap flag collision with the global `--output`/`-o` flag

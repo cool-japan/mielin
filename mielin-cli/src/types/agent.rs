@@ -65,3 +65,37 @@ impl MultiFormatDisplay for AgentList {
             .join("\n")
     }
 }
+
+/// Agents reported by a running daemon
+#[derive(Debug, Serialize)]
+pub struct LiveAgentList {
+    pub agents: Vec<crate::control::dto::AgentInfo>,
+}
+
+impl MultiFormatDisplay for LiveAgentList {
+    fn to_table(&self) -> Table {
+        let mut table = Table::new();
+        table
+            .load_preset(UTF8_FULL)
+            .set_content_arrangement(ContentArrangement::Dynamic)
+            .set_header(
+                ["ID", "STATUS", "STEPS", "MEMORY", "ERROR"]
+                    .map(|title| Cell::new(title).fg(Color::Cyan)),
+            );
+        for agent in &self.agents {
+            table.add_row([
+                agent.agent_id.clone(),
+                agent.status.clone(),
+                agent.steps.to_string(),
+                format!("{:.1} MB", agent.memory_bytes as f64 / 1_048_576.0),
+                agent.error.clone().unwrap_or_default(),
+            ]);
+        }
+        table
+    }
+
+    fn to_quiet(&self) -> String {
+        let ids: Vec<&str> = self.agents.iter().map(|a| a.agent_id.as_str()).collect();
+        ids.join("\n")
+    }
+}

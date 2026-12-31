@@ -42,6 +42,7 @@ tower-http.workspace = true
 
 mielin-cells.workspace = true
 mielin-mesh-core.workspace = true
+mielin-mesh-wire.workspace = true
 mielin-wasm.workspace = true
 mielin-hal.workspace = true
 
@@ -50,6 +51,7 @@ rstest.workspace = true
 assert_cmd.workspace = true
 predicates.workspace = true
 criterion.workspace = true
+wat.workspace = true
 
 [[bench]]
 name = "cli_benchmarks"

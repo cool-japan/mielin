@@ -34,6 +34,9 @@ pub enum Commands {
     },
     /// Agent management commands
     Agent {
+        /// Address of the daemon's control plane (or MIELIN_DAEMON env var)
+        #[arg(long, global = true)]
+        daemon: Option<String>,
         #[command(subcommand)]
         action: agent::AgentCommands,
     },
@@ -116,6 +119,12 @@ pub enum Commands {
         /// Listen address for the HTTP control-plane API
         #[arg(long, default_value = "127.0.0.1:8081")]
         control_listen: SocketAddr,
+        /// Accept migrating agents on this address (needs --migration-key)
+        #[arg(long)]
+        agent_listen: Option<SocketAddr>,
+        /// File with at least 32 random bytes, identical on all nodes exchanging agents
+        #[arg(long)]
+        migration_key: Option<std::path::PathBuf>,
     },
     /// Generate shell completion scripts
     Completion {
@@ -207,7 +216,9 @@ pub fn dispatch(
     Box::pin(async move {
         match command {
             Commands::Node { action } => handle_node_command(action, format).await,
-            Commands::Agent { action } => handle_agent_command(action, format).await,
+            Commands::Agent { daemon, action } => {
+                handle_agent_command(action, daemon, format).await
+            }
             Commands::Mesh { action } => handle_mesh_command(action, format).await,
             Commands::Cluster { action } => handle_cluster_command(action, format).await,
             Commands::Migrate { action } => handle_migrate_command(action, format).await,
@@ -227,7 +238,20 @@ pub fn dispatch(
                 role,
                 bootstrap,
                 control_listen,
-            } => handle_daemon_command(listen, role, bootstrap, control_listen, format).await,
+                agent_listen,
+                migration_key,
+            } => {
+                handle_daemon_command(
+                    listen,
+                    role,
+                    bootstrap,
+                    control_listen,
+                    agent_listen,
+                    migration_key,
+                    format,
+                )
+                .await
+            }
             Commands::Completion { shell } => {
                 handle_completion_command(shell);
                 Ok(())

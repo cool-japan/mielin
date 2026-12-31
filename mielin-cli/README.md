@@ -47,17 +47,24 @@ mielinctl node stop
 
 #### Agent Management
 
+These need a running daemon (`--daemon <ADDRESS>` or the `MIELIN_DAEMON` environment
+variable). Without one, `list` and `inspect` show labelled sample data and the others fail.
+
 ```bash
+export MIELIN_DAEMON=127.0.0.1:8081
+
 # List running agents
 mielinctl agent list
 
 # Deploy a new agent
 mielinctl agent deploy <WASM_PATH>
 
-# Migrate an agent to another node
-mielinctl agent migrate <AGENT_ID> <TARGET_NODE>
+# Move a running agent to another node, given that node's --agent-listen address
+mielinctl agent migrate <AGENT_ID> <IP:PORT>
 
-# Stop an agent
+# Pause, resume or stop an agent
+mielinctl agent pause <AGENT_ID>
+mielinctl agent resume <AGENT_ID>
 mielinctl agent stop <AGENT_ID>
 ```
 
@@ -73,27 +80,13 @@ mielinctl mesh peers
 
 ## Examples
 
-### Deploy an Agent
+### Deploy and Migrate an Agent
+
+See [Live Migration of Running Agents](../docs/MIGRATION.md#live-migration-of-running-agents)
+for a complete walk-through, the requirements for agents, and security.
 
 ```bash
-# Compile your agent to WASM
-rustc --target wasm32-unknown-unknown myagent.rs
-
-# Deploy to the mesh
-mielinctl agent deploy myagent.wasm
-```
-
-### Migrate Agent
-
-```bash
-# Get agent ID
-AGENT_ID=$(mielinctl agent list | grep myagent | cut -d' ' -f1)
-
-# Find target node
-TARGET=$(mielinctl mesh peers | head -1 | cut -d' ' -f1)
-
-# Perform migration
-mielinctl agent migrate $AGENT_ID $TARGET
+mielinctl daemon --agent-listen 0.0.0.0:9002 --migration-key migration.key
 ```
 
 ### Monitor Mesh
@@ -145,7 +138,8 @@ async fn main() -> anyhow::Result<()> {
 |---------|-------------|---------|
 | `list` | List agents | `mielinctl agent list` |
 | `deploy <PATH>` | Deploy WASM | `mielinctl agent deploy app.wasm` |
-| `migrate <ID> <NODE>` | Migrate agent | `mielinctl agent migrate id123 node456` |
+| `migrate <ID> <IP:PORT>` | Migrate agent | `mielinctl agent migrate <ID> 192.0.2.7:9002` |
+| `pause <ID>` / `resume <ID>` | Pause or resume agent | `mielinctl agent pause <ID>` |
 | `stop <ID>` | Stop agent | `mielinctl agent stop id123` |
 
 ### `mesh` Commands

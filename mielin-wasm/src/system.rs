@@ -15,6 +15,8 @@ use wasmtime::{Caller, Linker};
 pub struct SystemState {
     /// Monotonic clock offset from process start
     start_time: std::time::Instant,
+    /// Monotonic time and identity carried over from a previous node
+    carried: Arc<RwLock<Carried>>,
     /// Random number generator state (xorshift128+)
     rng_state: Arc<RwLock<XorShift128Plus>>,
     /// Environment variables accessible to the agent
@@ -27,6 +29,7 @@ impl SystemState {
     pub fn new() -> Self {
         Self {
             start_time: std::time::Instant::now(),
+            carried: Arc::default(),
             rng_state: Arc::new(RwLock::new(XorShift128Plus::new())),
             environment: Arc::new(RwLock::new(EnvironmentStore::new())),
             process_info: ProcessInfo::new(),
@@ -37,6 +40,7 @@ impl SystemState {
     pub fn with_seed(seed: u64) -> Self {
         Self {
             start_time: std::time::Instant::now(),
+            carried: Arc::default(),
             rng_state: Arc::new(RwLock::new(XorShift128Plus::with_seed(seed))),
             environment: Arc::new(RwLock::new(EnvironmentStore::new())),
             process_info: ProcessInfo::new(),
@@ -69,12 +73,14 @@ impl SystemState {
 
     /// Get monotonic time in nanoseconds since process start
     pub fn monotonic_nanos(&self) -> u64 {
-        self.start_time.elapsed().as_nanos() as u64
+        self.carried_over()
+            .nanos
+            .saturating_add(self.start_time.elapsed().as_nanos() as u64)
     }
 
     /// Get monotonic time in milliseconds since process start
     pub fn monotonic_millis(&self) -> u64 {
-        self.start_time.elapsed().as_millis() as u64
+        self.monotonic_nanos() / 1_000_000
     }
 
     /// Generate a random u64
@@ -108,6 +114,61 @@ impl SystemState {
         }
     }
 
+    fn carried_over(&self) -> Carried {
+        *self
+            .carried
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Identifier of this instance, stable across migrations
+    pub fn instance_id(&self) -> u64 {
+        self.carried_over()
+            .instance_id
+            .unwrap_or(self.process_info.instance_id)
+    }
+
+    pub(crate) fn capture_image(&self) -> SystemImage {
+        let environment = self
+            .environment
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut vars: Vec<(String, String)> = environment
+            .vars
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        vars.sort();
+        SystemImage {
+            monotonic_nanos: self.monotonic_nanos(),
+            instance_id: self.instance_id(),
+            rng: self
+                .rng_state
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .state,
+            vars,
+        }
+    }
+
+    pub(crate) fn restore_image(&self, image: SystemImage) {
+        *self
+            .carried
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Carried {
+            nanos: image.monotonic_nanos,
+            instance_id: Some(image.instance_id),
+        };
+        self.rng_state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .state = image.rng;
+        self.environment
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .vars = image.vars.into_iter().collect();
+    }
+
     /// Get environment store
     pub fn environment(&self) -> &Arc<RwLock<EnvironmentStore>> {
         &self.environment
@@ -123,6 +184,21 @@ impl Default for SystemState {
     fn default() -> Self {
         Self::new()
     }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Carried {
+    nanos: u64,
+    instance_id: Option<u64>,
+}
+
+/// System state in transferable form.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SystemImage {
+    monotonic_nanos: u64,
+    instance_id: u64,
+    rng: [u64; 2],
+    vars: Vec<(String, String)>,
 }
 
 /// XorShift128+ random number generator
@@ -737,7 +813,7 @@ impl SystemHostFunctions {
             "mielin",
             "process_instance_id_low",
             |caller: Caller<'_, T>| -> i32 {
-                (caller.data().system_state().process_info().instance_id & 0xFFFFFFFF) as i32
+                (caller.data().system_state().instance_id() & 0xFFFFFFFF) as i32
             },
         )?;
 
@@ -746,7 +822,7 @@ impl SystemHostFunctions {
             "mielin",
             "process_instance_id_high",
             |caller: Caller<'_, T>| -> i32 {
-                (caller.data().system_state().process_info().instance_id >> 32) as i32
+                (caller.data().system_state().instance_id() >> 32) as i32
             },
         )?;
 

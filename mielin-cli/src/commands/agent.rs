@@ -1,9 +1,13 @@
 //! Agent command handlers
 
+use super::mesh::{daemon_base_url, resolve_daemon};
+use crate::control::ControlClient;
 use crate::output::{render_output, OutputFormat};
-use crate::types::{AgentInfo, AgentList, OperationResult};
-use anyhow::Result;
+use crate::types::{AgentInfo, AgentList, LiveAgentList, OperationResult};
+use anyhow::{Context, Result};
 use clap::Subcommand;
+use std::net::SocketAddr;
+use uuid::Uuid;
 
 #[derive(Subcommand)]
 pub enum AgentCommands {
@@ -31,8 +35,18 @@ pub enum AgentCommands {
     Migrate {
         /// Agent ID
         agent_id: String,
-        /// Target node
+        /// Agent address (HOST:PORT) of the target node, see `daemon --agent-listen`
         target_node: String,
+    },
+    /// Pause an agent after its current step
+    Pause {
+        /// Agent ID
+        agent_id: String,
+    },
+    /// Resume a paused agent, or one whose migration outcome is in doubt
+    Resume {
+        /// Agent ID
+        agent_id: String,
     },
     /// Stop an agent
     #[command(aliases = ["kill", "terminate"])]
@@ -95,41 +109,118 @@ pub enum AgentCommands {
     },
 }
 
-pub async fn handle_agent_command(action: AgentCommands, format: OutputFormat) -> Result<()> {
-    match action {
-        AgentCommands::List { state: _, node: _ } => {
-            eprintln!(
-                "note: sample/mock data — `agent list` is not yet wired to a live daemon over the control plane"
-            );
-            let data = mock_agent_list();
-            println!("{}", render_output(&data, format)?);
+pub async fn handle_agent_command(
+    action: AgentCommands,
+    daemon: Option<String>,
+    format: OutputFormat,
+) -> Result<()> {
+    if let Some(address) = resolve_daemon(daemon) {
+        let client = ControlClient::new(&daemon_base_url(&address));
+        if let Some(action) = run_on_daemon(action, &client, format).await? {
+            return handle_offline(action, format);
         }
-        AgentCommands::Deploy { wasm_path, node: _ } => {
-            anyhow::bail!(
-                "agent deploy (from {}) requires a live daemon and is not yet supported over the control plane",
-                wasm_path
-            );
+        return Ok(());
+    }
+    handle_offline(action, format)
+}
+
+fn parse_id(id: &str) -> Result<Uuid> {
+    id.parse()
+        .with_context(|| format!("invalid agent ID '{id}'"))
+}
+
+/// Carry out `action` through the daemon. Returns it if the daemon cannot do it.
+async fn run_on_daemon(
+    action: AgentCommands,
+    client: &ControlClient,
+    format: OutputFormat,
+) -> Result<Option<AgentCommands>> {
+    let (message, id) = match action {
+        AgentCommands::List { state, node } => {
+            let mut agents = client.agents().await?;
+            agents.retain(|a| {
+                state
+                    .as_ref()
+                    .is_none_or(|s| a.status.eq_ignore_ascii_case(s))
+                    && node.as_ref().is_none_or(|n| a.node_id.starts_with(n))
+            });
+            println!("{}", render_output(&LiveAgentList { agents }, format)?);
+            return Ok(None);
+        }
+        AgentCommands::Inspect { agent_id } => {
+            let agents = vec![client.agent(parse_id(&agent_id)?).await?];
+            println!("{}", render_output(&LiveAgentList { agents }, format)?);
+            return Ok(None);
+        }
+        AgentCommands::Deploy { wasm_path, node } => {
+            if node.is_some() {
+                anyhow::bail!("--node is not supported; point --daemon at the wanted node");
+            }
+            let module =
+                std::fs::read(&wasm_path).with_context(|| format!("cannot read {wasm_path}"))?;
+            let id = client.deploy(module).await?.agent_id;
+            (format!("Agent deployed from {wasm_path}"), id)
         }
         AgentCommands::Migrate {
             agent_id,
             target_node,
         } => {
-            anyhow::bail!(
-                "agent migrate ({} -> {}) requires a live daemon and is not yet supported over the control plane",
+            let target: SocketAddr = target_node
+                .parse()
+                .with_context(|| format!("target '{target_node}' is not an IP:PORT address"))?;
+            let report = client.migrate(parse_id(&agent_id)?, target).await?;
+            (
+                format!(
+                    "Agent now runs on {target}: {} bytes sent, paused for {:.1} ms, {:.1} ms in total",
+                    report.bytes_sent, report.downtime_ms, report.total_ms
+                ),
                 agent_id,
-                target_node
-            );
+            )
+        }
+        AgentCommands::Pause { agent_id } => {
+            client.pause(parse_id(&agent_id)?).await?;
+            ("Agent paused".to_string(), agent_id)
+        }
+        AgentCommands::Resume { agent_id } => {
+            client.resume(parse_id(&agent_id)?).await?;
+            ("Agent resumed".to_string(), agent_id)
         }
         AgentCommands::Stop { agent_id } => {
+            client.stop(parse_id(&agent_id)?).await?;
+            ("Agent stopped".to_string(), agent_id)
+        }
+        action @ (AgentCommands::Logs { .. }
+        | AgentCommands::Create { .. }
+        | AgentCommands::Exec { .. }) => return Ok(Some(action)),
+    };
+    let result = OperationResult {
+        success: true,
+        message,
+        id: Some(id),
+    };
+    println!("{}", render_output(&result, format)?);
+    Ok(None)
+}
+
+/// Commands without a daemon to talk to, and those no daemon supports yet.
+fn handle_offline(action: AgentCommands, format: OutputFormat) -> Result<()> {
+    match action {
+        AgentCommands::List { state: _, node: _ } => {
+            eprintln!("note: sample/mock data — give --daemon to list real agents");
+            let data = mock_agent_list();
+            println!("{}", render_output(&data, format)?);
+        }
+        AgentCommands::Deploy { .. }
+        | AgentCommands::Migrate { .. }
+        | AgentCommands::Pause { .. }
+        | AgentCommands::Resume { .. }
+        | AgentCommands::Stop { .. } => {
             anyhow::bail!(
-                "agent stop ({}) requires a live daemon and is not yet supported over the control plane",
-                agent_id
+                "this command requires a live daemon; give its address with --daemon or MIELIN_DAEMON"
             );
         }
         AgentCommands::Inspect { agent_id } => {
-            eprintln!(
-                "note: sample/mock data — `agent inspect` is not yet wired to a live daemon over the control plane"
-            );
+            eprintln!("note: sample/mock data — give --daemon to inspect a real agent");
             let result = OperationResult {
                 success: true,
                 message: format!("[sample/mock] Agent {} details", agent_id),
