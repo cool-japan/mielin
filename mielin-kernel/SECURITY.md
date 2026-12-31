@@ -6,16 +6,14 @@ We take security seriously and provide security updates for the following versio
 
 | Version | Supported          | Status      |
 | ------- | ------------------ | ----------- |
-| 0.3.x   | :white_check_mark: | Development |
-| 0.2.x   | :white_check_mark: | Stable      |
-| 0.1.x   | :white_check_mark: | Maintenance |
+| 0.1.x   | :white_check_mark: | Current     |
 | < 0.1.0 | :x:                | Unsupported |
 
 ## Reporting a Vulnerability
 
 **Please do not report security vulnerabilities through public GitHub issues.**
 
-Instead, please report security vulnerabilities by email to: **security@mielin.org** (or create a GitHub Security Advisory)
+Instead, please report security vulnerabilities by email to: **contact@cooljapan.tech** (or create a GitHub Security Advisory)
 
 ### What to Include
 
@@ -43,7 +41,7 @@ Impact:
 - Information disclosure through memory leaks
 
 Affected Versions:
-- v0.1.0 through v0.2.5
+- v0.1.0
 
 Reproduction:
 1. Call `allocate_pages(usize::MAX)`
@@ -206,7 +204,7 @@ Timing side-channels may leak information through:
 
 We welcome security audits of the MielinOS kernel. If you're conducting a security audit:
 
-1. **Notify us**: Email security@mielin.org with your audit plan
+1. **Notify us**: Email contact@cooljapan.tech with your audit plan
 2. **Scope**: We'll help define the audit scope
 3. **Access**: We can provide additional documentation if needed
 4. **Findings**: Report findings using the vulnerability process above
@@ -341,7 +339,7 @@ We acknowledge security researchers who have responsibly disclosed vulnerabiliti
 
 ## Contact
 
-- **Security Email**: security@mielin.org
+- **Security Email**: contact@cooljapan.tech
 - **GitHub Security**: Use GitHub Security Advisories for private reporting
 - **PGP Key**: [To be added]
 
