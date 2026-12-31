@@ -9,183 +9,151 @@
 //! - Predicated operations via mask registers
 //! - Rich reduction operations
 //! - Gather/scatter memory access
+//!
+//! # Implementation notes
+//!
+//! Every kernel is a strip-mined loop: each pass asks the hardware how many of the
+//! remaining elements it will take (`vsetvli`), processes exactly that many, and
+//! advances. The tail is just a shorter final pass, so no scalar clean-up loop is
+//! needed and results do not depend on VLEN.
+//!
+//! Reductions thread the running result through element 0 of the reduction operand,
+//! so no pass ever reads a vector register it did not write itself.
+//!
+//! The V extension is enabled per `asm!` block with `.option arch, +v`. This keeps the
+//! module free of unstable `target_feature`s and lets it build for riscv64 targets
+//! whose baseline lacks V; callers remain responsible for checking hardware support.
 
-#[cfg(target_arch = "riscv64")]
-use core::arch::riscv64::*;
-
-/// Get RISC-V vector length in f32 elements
+/// Dot product of `len` elements starting at `a` and `b`.
 ///
-/// Returns the number of 32-bit elements that fit in one RVV vector.
-/// This is determined by hardware and varies between implementations.
+/// # Safety
+///
+/// Requires a RISC-V 64-bit hart with the V extension. Both pointers must be valid
+/// for reading `len` elements.
 #[cfg(target_arch = "riscv64")]
-#[inline(always)]
-unsafe fn rvv_f32_count() -> usize {
-    // vsetvl returns the number of elements that can be processed
-    // with e32 (32-bit elements) and m1 (LMUL=1)
-    let vl: usize;
-    core::arch::asm!(
-        "vsetvli {vl}, zero, e32, m1",
-        vl = out(reg) vl,
-        options(nomem, nostack)
-    );
-    vl
+#[inline]
+unsafe fn dot_raw(a: *const f32, b: *const f32, len: usize) -> f32 {
+    let mut acc = 0.0f32;
+    let mut done = 0;
+    while done < len {
+        let vl: usize;
+        core::arch::asm!(
+            ".option push",
+            ".option arch, +v",
+            "vsetvli {vl}, {n}, e32, m1, ta, ma",
+            "vle32.v v0, ({a})",
+            "vle32.v v1, ({b})",
+            "vfmul.vv v0, v0, v1",
+            "vfmv.s.f v2, {acc}",
+            "vfredusum.vs v2, v0, v2",
+            "vfmv.f.s {acc}, v2",
+            ".option pop",
+            vl = out(reg) vl,
+            n = in(reg) len - done,
+            a = in(reg) a.add(done),
+            b = in(reg) b.add(done),
+            acc = inout(freg) acc,
+            out("v0") _,
+            out("v1") _,
+            out("v2") _,
+            options(nostack, readonly),
+        );
+        done += vl;
+    }
+    acc
 }
 
 /// RVV-optimized dot product
 ///
-/// Processes vector-length-agnostic chunks using RVV.
-/// Falls back to scalar for remaining elements.
-///
 /// # Safety
 ///
-/// Requires RISC-V 64-bit architecture with V extension support.
-/// Caller must ensure arrays have equal length.
+/// Requires a RISC-V 64-bit hart with the V extension. All slices must have equal length.
 #[cfg(target_arch = "riscv64")]
-#[target_feature(enable = "v")]
 pub unsafe fn dot_rvv(a: &[f32], b: &[f32]) -> f32 {
     debug_assert_eq!(a.len(), b.len());
 
-    let len = a.len();
-    let vl = rvv_f32_count();
-    let chunks = len / vl;
-    let remainder = len % vl;
-
-    // Initialize accumulator
-    let mut sum = 0.0f32;
-
-    // Process full vector-width chunks
-    for i in 0..chunks {
-        let offset = i * vl;
-
-        // Set vector length
-        core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
-            vl = in(reg) vl,
-            options(nomem, nostack)
-        );
-
-        // Load vectors and compute dot product
-        let partial: f32;
-        core::arch::asm!(
-            // Load a[offset..offset+vl]
-            "vle32.v v0, ({a})",
-            // Load b[offset..offset+vl]
-            "vle32.v v1, ({b})",
-            // Element-wise multiply: v2 = v0 * v1
-            "vfmul.vv v2, v0, v1",
-            // Reduction sum: scalar = sum(v2)
-            "vfredusum.vs v3, v2, v3",
-            // Move to scalar register
-            "vfmv.f.s {out}, v3",
-            a = in(reg) a.as_ptr().add(offset),
-            b = in(reg) b.as_ptr().add(offset),
-            out = out(freg) partial,
-            options(nostack)
-        );
-        sum += partial;
-    }
-
-    // Handle remaining elements with scalar code
-    let base = chunks * vl;
-    for i in 0..remainder {
-        sum += a[base + i] * b[base + i];
-    }
-
-    sum
+    dot_raw(a.as_ptr(), b.as_ptr(), a.len())
 }
 
 /// RVV-optimized element-wise addition
 ///
-/// Adds two arrays element-wise using scalable vectors.
-///
 /// # Safety
 ///
-/// Requires RISC-V 64-bit with V extension. All arrays must have equal length.
+/// Requires a RISC-V 64-bit hart with the V extension. All slices must have equal length.
 #[cfg(target_arch = "riscv64")]
-#[target_feature(enable = "v")]
 pub unsafe fn add_rvv(a: &[f32], b: &[f32], result: &mut [f32]) {
     debug_assert_eq!(a.len(), b.len());
     debug_assert_eq!(a.len(), result.len());
 
     let len = a.len();
-    let vl = rvv_f32_count();
-    let chunks = len / vl;
-    let remainder = len % vl;
-
-    for i in 0..chunks {
-        let offset = i * vl;
-
+    let mut done = 0;
+    while done < len {
+        let vl: usize;
         core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
+            ".option push",
+            ".option arch, +v",
+            "vsetvli {vl}, {n}, e32, m1, ta, ma",
             "vle32.v v0, ({a})",
             "vle32.v v1, ({b})",
-            "vfadd.vv v2, v0, v1",
-            "vse32.v v2, ({r})",
-            vl = in(reg) vl,
-            a = in(reg) a.as_ptr().add(offset),
-            b = in(reg) b.as_ptr().add(offset),
-            r = in(reg) result.as_mut_ptr().add(offset),
-            options(nostack)
+            "vfadd.vv v0, v0, v1",
+            "vse32.v v0, ({r})",
+            ".option pop",
+            vl = out(reg) vl,
+            n = in(reg) len - done,
+            a = in(reg) a.as_ptr().add(done),
+            b = in(reg) b.as_ptr().add(done),
+            r = in(reg) result.as_mut_ptr().add(done),
+            out("v0") _,
+            out("v1") _,
+            options(nostack),
         );
-    }
-
-    let base = chunks * vl;
-    for i in 0..remainder {
-        result[base + i] = a[base + i] + b[base + i];
+        done += vl;
     }
 }
 
 /// RVV-optimized element-wise multiplication
 ///
-/// Multiplies two arrays element-wise using scalable vectors.
-///
 /// # Safety
 ///
-/// Requires RISC-V 64-bit with V extension. All arrays must have equal length.
+/// Requires a RISC-V 64-bit hart with the V extension. All slices must have equal length.
 #[cfg(target_arch = "riscv64")]
-#[target_feature(enable = "v")]
 pub unsafe fn mul_rvv(a: &[f32], b: &[f32], result: &mut [f32]) {
     debug_assert_eq!(a.len(), b.len());
     debug_assert_eq!(a.len(), result.len());
 
     let len = a.len();
-    let vl = rvv_f32_count();
-    let chunks = len / vl;
-    let remainder = len % vl;
-
-    for i in 0..chunks {
-        let offset = i * vl;
-
+    let mut done = 0;
+    while done < len {
+        let vl: usize;
         core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
+            ".option push",
+            ".option arch, +v",
+            "vsetvli {vl}, {n}, e32, m1, ta, ma",
             "vle32.v v0, ({a})",
             "vle32.v v1, ({b})",
-            "vfmul.vv v2, v0, v1",
-            "vse32.v v2, ({r})",
-            vl = in(reg) vl,
-            a = in(reg) a.as_ptr().add(offset),
-            b = in(reg) b.as_ptr().add(offset),
-            r = in(reg) result.as_mut_ptr().add(offset),
-            options(nostack)
+            "vfmul.vv v0, v0, v1",
+            "vse32.v v0, ({r})",
+            ".option pop",
+            vl = out(reg) vl,
+            n = in(reg) len - done,
+            a = in(reg) a.as_ptr().add(done),
+            b = in(reg) b.as_ptr().add(done),
+            r = in(reg) result.as_mut_ptr().add(done),
+            out("v0") _,
+            out("v1") _,
+            options(nostack),
         );
-    }
-
-    let base = chunks * vl;
-    for i in 0..remainder {
-        result[base + i] = a[base + i] * b[base + i];
+        done += vl;
     }
 }
 
-/// RVV-optimized matrix-vector multiplication
-///
-/// Optimized row-major matrix-vector product using RVV.
+/// RVV-optimized row-major matrix-vector multiplication
 ///
 /// # Safety
 ///
-/// Requires RISC-V 64-bit with V extension. Matrix length must equal rows * cols,
-/// vector length must equal cols, and result length must equal rows.
+/// Requires a RISC-V 64-bit hart with the V extension. Matrix length must equal
+/// rows * cols, vector length must equal cols, and result length must equal rows.
 #[cfg(target_arch = "riscv64")]
-#[target_feature(enable = "v")]
 pub unsafe fn matvec_rvv(
     matrix: &[f32],
     vector: &[f32],
@@ -197,42 +165,8 @@ pub unsafe fn matvec_rvv(
     debug_assert_eq!(vector.len(), cols);
     debug_assert_eq!(result.len(), rows);
 
-    let vl = rvv_f32_count();
-    let chunks = cols / vl;
-    let remainder = cols % vl;
-
-    for i in 0..rows {
-        let row_offset = i * cols;
-        let mut sum = 0.0f32;
-
-        for j in 0..chunks {
-            let offset = row_offset + j * vl;
-            let vec_offset = j * vl;
-
-            let partial: f32;
-            core::arch::asm!(
-                "vsetvli zero, {vl}, e32, m1",
-                "vle32.v v0, ({m})",
-                "vle32.v v1, ({v})",
-                "vfmul.vv v2, v0, v1",
-                "vfredusum.vs v3, v2, v3",
-                "vfmv.f.s {out}, v3",
-                vl = in(reg) vl,
-                m = in(reg) matrix.as_ptr().add(offset),
-                v = in(reg) vector.as_ptr().add(vec_offset),
-                out = out(freg) partial,
-                options(nostack)
-            );
-            sum += partial;
-        }
-
-        // Handle remainder
-        let base = chunks * vl;
-        for j in 0..remainder {
-            sum += matrix[row_offset + base + j] * vector[base + j];
-        }
-
-        result[i] = sum;
+    for (i, out) in result.iter_mut().enumerate().take(rows) {
+        *out = dot_raw(matrix.as_ptr().add(i * cols), vector.as_ptr(), cols);
     }
 }
 
@@ -240,42 +174,39 @@ pub unsafe fn matvec_rvv(
 ///
 /// # Safety
 ///
-/// Requires RISC-V 64-bit with V extension. All arrays must have equal length.
+/// Requires a RISC-V 64-bit hart with the V extension. All slices must have equal length.
 #[cfg(target_arch = "riscv64")]
-#[target_feature(enable = "v")]
 pub unsafe fn fma_rvv(a: &[f32], b: &[f32], c: &[f32], result: &mut [f32]) {
     debug_assert_eq!(a.len(), b.len());
     debug_assert_eq!(a.len(), c.len());
     debug_assert_eq!(a.len(), result.len());
 
     let len = a.len();
-    let vl = rvv_f32_count();
-    let chunks = len / vl;
-    let remainder = len % vl;
-
-    for i in 0..chunks {
-        let offset = i * vl;
-
+    let mut done = 0;
+    while done < len {
+        let vl: usize;
         core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
+            ".option push",
+            ".option arch, +v",
+            "vsetvli {vl}, {n}, e32, m1, ta, ma",
             "vle32.v v0, ({a})",
             "vle32.v v1, ({b})",
             "vle32.v v2, ({c})",
-            // FMA: v2 = v0 * v1 + v2
             "vfmacc.vv v2, v0, v1",
             "vse32.v v2, ({r})",
-            vl = in(reg) vl,
-            a = in(reg) a.as_ptr().add(offset),
-            b = in(reg) b.as_ptr().add(offset),
-            c = in(reg) c.as_ptr().add(offset),
-            r = in(reg) result.as_mut_ptr().add(offset),
-            options(nostack)
+            ".option pop",
+            vl = out(reg) vl,
+            n = in(reg) len - done,
+            a = in(reg) a.as_ptr().add(done),
+            b = in(reg) b.as_ptr().add(done),
+            c = in(reg) c.as_ptr().add(done),
+            r = in(reg) result.as_mut_ptr().add(done),
+            out("v0") _,
+            out("v1") _,
+            out("v2") _,
+            options(nostack),
         );
-    }
-
-    let base = chunks * vl;
-    for i in 0..remainder {
-        result[base + i] = a[base + i] * b[base + i] + c[base + i];
+        done += vl;
     }
 }
 
@@ -283,175 +214,139 @@ pub unsafe fn fma_rvv(a: &[f32], b: &[f32], c: &[f32], result: &mut [f32]) {
 ///
 /// # Safety
 ///
-/// Requires RISC-V 64-bit with V extension.
+/// Requires a RISC-V 64-bit hart with the V extension. All slices must have equal length.
 #[cfg(target_arch = "riscv64")]
-#[target_feature(enable = "v")]
 pub unsafe fn scale_rvv(a: &[f32], scalar: f32, result: &mut [f32]) {
     debug_assert_eq!(a.len(), result.len());
 
     let len = a.len();
-    let vl = rvv_f32_count();
-    let chunks = len / vl;
-    let remainder = len % vl;
-
-    for i in 0..chunks {
-        let offset = i * vl;
-
+    let mut done = 0;
+    while done < len {
+        let vl: usize;
         core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
+            ".option push",
+            ".option arch, +v",
+            "vsetvli {vl}, {n}, e32, m1, ta, ma",
             "vle32.v v0, ({a})",
-            "vfmul.vf v1, v0, {s}",
-            "vse32.v v1, ({r})",
-            vl = in(reg) vl,
-            a = in(reg) a.as_ptr().add(offset),
+            "vfmul.vf v0, v0, {s}",
+            "vse32.v v0, ({r})",
+            ".option pop",
+            vl = out(reg) vl,
+            n = in(reg) len - done,
+            a = in(reg) a.as_ptr().add(done),
             s = in(freg) scalar,
-            r = in(reg) result.as_mut_ptr().add(offset),
-            options(nostack)
+            r = in(reg) result.as_mut_ptr().add(done),
+            out("v0") _,
+            options(nostack),
         );
-    }
-
-    let base = chunks * vl;
-    for i in 0..remainder {
-        result[base + i] = a[base + i] * scalar;
+        done += vl;
     }
 }
 
 /// RVV-optimized sum reduction
 ///
-/// Returns the sum of all elements in the array.
-///
 /// # Safety
 ///
-/// Requires RISC-V 64-bit with V extension.
+/// Requires a RISC-V 64-bit hart with the V extension.
 #[cfg(target_arch = "riscv64")]
-#[target_feature(enable = "v")]
 pub unsafe fn sum_rvv(a: &[f32]) -> f32 {
     let len = a.len();
-    let vl = rvv_f32_count();
-    let chunks = len / vl;
-    let remainder = len % vl;
-
-    let mut sum = 0.0f32;
-
-    for i in 0..chunks {
-        let offset = i * vl;
-
-        let partial: f32;
+    let mut acc = 0.0f32;
+    let mut done = 0;
+    while done < len {
+        let vl: usize;
         core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
+            ".option push",
+            ".option arch, +v",
+            "vsetvli {vl}, {n}, e32, m1, ta, ma",
             "vle32.v v0, ({a})",
+            "vfmv.s.f v1, {acc}",
             "vfredusum.vs v1, v0, v1",
-            "vfmv.f.s {out}, v1",
-            vl = in(reg) vl,
-            a = in(reg) a.as_ptr().add(offset),
-            out = out(freg) partial,
-            options(nostack)
+            "vfmv.f.s {acc}, v1",
+            ".option pop",
+            vl = out(reg) vl,
+            n = in(reg) len - done,
+            a = in(reg) a.as_ptr().add(done),
+            acc = inout(freg) acc,
+            out("v0") _,
+            out("v1") _,
+            options(nostack, readonly),
         );
-        sum += partial;
+        done += vl;
     }
-
-    let base = chunks * vl;
-    for i in 0..remainder {
-        sum += a[base + i];
-    }
-
-    sum
+    acc
 }
 
 /// RVV-optimized max reduction
 ///
-/// Returns the maximum value in the array.
-///
 /// # Safety
 ///
-/// Requires RISC-V 64-bit with V extension. Array must be non-empty.
+/// Requires a RISC-V 64-bit hart with the V extension. Array must be non-empty.
 #[cfg(target_arch = "riscv64")]
-#[target_feature(enable = "v")]
 pub unsafe fn max_rvv(a: &[f32]) -> f32 {
     debug_assert!(!a.is_empty());
 
     let len = a.len();
-    let vl = rvv_f32_count();
-    let chunks = len / vl;
-    let remainder = len % vl;
-
-    let mut max_val = f32::NEG_INFINITY;
-
-    for i in 0..chunks {
-        let offset = i * vl;
-
-        let partial: f32;
+    let mut acc = f32::NEG_INFINITY;
+    let mut done = 0;
+    while done < len {
+        let vl: usize;
         core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
+            ".option push",
+            ".option arch, +v",
+            "vsetvli {vl}, {n}, e32, m1, ta, ma",
             "vle32.v v0, ({a})",
+            "vfmv.s.f v1, {acc}",
             "vfredmax.vs v1, v0, v1",
-            "vfmv.f.s {out}, v1",
-            vl = in(reg) vl,
-            a = in(reg) a.as_ptr().add(offset),
-            out = out(freg) partial,
-            options(nostack)
+            "vfmv.f.s {acc}, v1",
+            ".option pop",
+            vl = out(reg) vl,
+            n = in(reg) len - done,
+            a = in(reg) a.as_ptr().add(done),
+            acc = inout(freg) acc,
+            out("v0") _,
+            out("v1") _,
+            options(nostack, readonly),
         );
-        if partial > max_val {
-            max_val = partial;
-        }
+        done += vl;
     }
-
-    let base = chunks * vl;
-    for i in 0..remainder {
-        if a[base + i] > max_val {
-            max_val = a[base + i];
-        }
-    }
-
-    max_val
+    acc
 }
 
 /// RVV-optimized min reduction
 ///
-/// Returns the minimum value in the array.
-///
 /// # Safety
 ///
-/// Requires RISC-V 64-bit with V extension. Array must be non-empty.
+/// Requires a RISC-V 64-bit hart with the V extension. Array must be non-empty.
 #[cfg(target_arch = "riscv64")]
-#[target_feature(enable = "v")]
 pub unsafe fn min_rvv(a: &[f32]) -> f32 {
     debug_assert!(!a.is_empty());
 
     let len = a.len();
-    let vl = rvv_f32_count();
-    let chunks = len / vl;
-    let remainder = len % vl;
-
-    let mut min_val = f32::INFINITY;
-
-    for i in 0..chunks {
-        let offset = i * vl;
-
-        let partial: f32;
+    let mut acc = f32::INFINITY;
+    let mut done = 0;
+    while done < len {
+        let vl: usize;
         core::arch::asm!(
-            "vsetvli zero, {vl}, e32, m1",
+            ".option push",
+            ".option arch, +v",
+            "vsetvli {vl}, {n}, e32, m1, ta, ma",
             "vle32.v v0, ({a})",
+            "vfmv.s.f v1, {acc}",
             "vfredmin.vs v1, v0, v1",
-            "vfmv.f.s {out}, v1",
-            vl = in(reg) vl,
-            a = in(reg) a.as_ptr().add(offset),
-            out = out(freg) partial,
-            options(nostack)
+            "vfmv.f.s {acc}, v1",
+            ".option pop",
+            vl = out(reg) vl,
+            n = in(reg) len - done,
+            a = in(reg) a.as_ptr().add(done),
+            acc = inout(freg) acc,
+            out("v0") _,
+            out("v1") _,
+            options(nostack, readonly),
         );
-        if partial < min_val {
-            min_val = partial;
-        }
+        done += vl;
     }
-
-    let base = chunks * vl;
-    for i in 0..remainder {
-        if a[base + i] < min_val {
-            min_val = a[base + i];
-        }
-    }
-
-    min_val
+    acc
 }
 
 // ============================================================================
@@ -720,5 +615,83 @@ mod tests {
         let result = sum_rvv(&a);
 
         assert_eq!(result, 0.0);
+    }
+
+    /// Fill every vector register with NaN-free garbage so that a kernel reading a
+    /// register it never wrote produces a visibly wrong answer.
+    #[cfg(target_arch = "riscv64")]
+    unsafe fn poison_vector_registers() {
+        core::arch::asm!(
+            ".option push",
+            ".option arch, +v",
+            "vsetvli {t}, zero, e32, m8, ta, ma",
+            "vfmv.v.f v0, {x}",
+            "vfmv.v.f v8, {x}",
+            "vfmv.v.f v16, {x}",
+            "vfmv.v.f v24, {x}",
+            ".option pop",
+            t = out(reg) _,
+            x = in(freg) 1.0e6f32,
+            out("v0") _, out("v1") _, out("v2") _, out("v3") _,
+            out("v4") _, out("v5") _, out("v6") _, out("v7") _,
+            out("v8") _, out("v9") _, out("v10") _, out("v11") _,
+            out("v12") _, out("v13") _, out("v14") _, out("v15") _,
+            out("v16") _, out("v17") _, out("v18") _, out("v19") _,
+            out("v20") _, out("v21") _, out("v22") _, out("v23") _,
+            out("v24") _, out("v25") _, out("v26") _, out("v27") _,
+            out("v28") _, out("v29") _, out("v30") _, out("v31") _,
+            options(nomem, nostack),
+        );
+    }
+
+    #[cfg(not(target_arch = "riscv64"))]
+    unsafe fn poison_vector_registers() {}
+
+    /// Compare every kernel with plain scalar arithmetic for all lengths around
+    /// common vector sizes. Inputs are small integers, so f32 results are exact.
+    #[test]
+    #[allow(unused_unsafe)]
+    fn test_rvv_matches_scalar_for_all_lengths() {
+        for n in 1..=130usize {
+            let a: std::vec::Vec<f32> = (0..n).map(|i| (i % 7) as f32 - 3.0).collect();
+            let b: std::vec::Vec<f32> = (0..n).map(|i| (i % 5) as f32 + 1.0).collect();
+            let c: std::vec::Vec<f32> = (0..n).map(|i| (i % 11) as f32).collect();
+            // All negative / all positive: a stray zero would win the comparison.
+            let neg: std::vec::Vec<f32> = c.iter().map(|x| x - 20.0).collect();
+            let pos: std::vec::Vec<f32> = c.iter().map(|x| x + 20.0).collect();
+
+            let dot: f32 = (0..n).map(|i| a[i] * b[i]).sum();
+            let dot_cb: f32 = (0..n).map(|i| c[i] * b[i]).sum();
+            let sum: f32 = a.iter().sum();
+            let max = neg.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let min = pos.iter().copied().fold(f32::INFINITY, f32::min);
+
+            let mut out = std::vec![0.0f32; n];
+            unsafe {
+                poison_vector_registers();
+                assert_eq!(dot_rvv(&a, &b), dot, "dot n={n}");
+                poison_vector_registers();
+                assert_eq!(sum_rvv(&a), sum, "sum n={n}");
+                poison_vector_registers();
+                assert_eq!(max_rvv(&neg), max, "max n={n}");
+                poison_vector_registers();
+                assert_eq!(min_rvv(&pos), min, "min n={n}");
+
+                let matrix = [a.as_slice(), c.as_slice()].concat();
+                let mut rows = [0.0f32; 2];
+                poison_vector_registers();
+                matvec_rvv(&matrix, &b, &mut rows, 2, n);
+                assert_eq!(rows, [dot, dot_cb], "matvec n={n}");
+
+                add_rvv(&a, &b, &mut out);
+                assert!((0..n).all(|i| out[i] == a[i] + b[i]), "add n={n}");
+                mul_rvv(&a, &b, &mut out);
+                assert!((0..n).all(|i| out[i] == a[i] * b[i]), "mul n={n}");
+                fma_rvv(&a, &b, &c, &mut out);
+                assert!((0..n).all(|i| out[i] == a[i] * b[i] + c[i]), "fma n={n}");
+                scale_rvv(&a, 3.0, &mut out);
+                assert!((0..n).all(|i| out[i] == a[i] * 3.0), "scale n={n}");
+            }
+        }
     }
 }

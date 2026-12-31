@@ -34,7 +34,8 @@ This document outlines the safety requirements and best practices for using SIMD
 - **Vector Width**: Scalable (configurable VLEN)
 - **Target Feature**: `v`
 - **Availability**: RISC-V processors with V extension
-- **Safety Level**: Currently scalar fallback only
+- **Safety Level**: Vector kernels in `backends::rvv`; `unsafe`, callers must verify V support at runtime
+- **Note**: V is enabled per `asm!` block (`.option arch, +v`), not with `target_feature`, so stable Rust can build it
 
 ## Safety Requirements
 

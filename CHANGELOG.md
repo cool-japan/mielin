@@ -140,6 +140,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bench test timing bounds in `mielin-mesh/core/tests/` increased to accommodate debug-build execution under parallel CI load: consistent-hash lookup 2 s → 15 s; 100-node gossip throughput 60 s → 180 s
 - `mielin-kernel/src/bpf/verifier.rs`: `HelperId` import gated behind `#[cfg(not(feature = "bpf-maps"))]` to eliminate the unused-import warning when `--all-features` is enabled
 - `mielin-kernel/src/lib.rs` and `mielin-kernel/src/boot.rs`: `kernel_main`, `entry_point!(kernel_main)`, and `boot_info.memory_regions` usage gated behind `target_arch = "x86_64"` to prevent dead-code warnings when building on AArch64 hosts
+- `mielin-tensor/src/backends/rvv.rs`: RISC-V vector kernels rewritten as strip-mined loops; `dot`, `matvec`, `sum`, `max` and `min` no longer read uninitialized vector registers and return wrong results, clobbered vector registers are declared, and the crate builds for `riscv64gc-unknown-linux-gnu` again ([#2](https://github.com/cool-japan/mielin/issues/2))
 
 ### Testing Summary
 
